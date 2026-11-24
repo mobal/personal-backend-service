@@ -1,8 +1,9 @@
 from functools import cached_property
+from typing import Self
 
 from aws_lambda_powertools.utilities import parameters
 from dotenv import load_dotenv
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, model_validator
 from pydantic_settings import BaseSettings
 
 load_dotenv()
@@ -23,6 +24,15 @@ class Settings(BaseSettings):
     ssh_root_path: str
     ssh_username: str
     stage: str
+
+    @model_validator(mode="after")
+    def require_production_host_key(self) -> Self:
+        if (
+            self.stage.lower() in {"prod", "production"}
+            and not (self.ssh_known_hosts or "").strip()
+        ):
+            raise ValueError("SSH_KNOWN_HOSTS is required in production")
+        return self
 
     @computed_field
     @cached_property

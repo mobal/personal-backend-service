@@ -77,8 +77,14 @@ variable "ssh_host" {
 
 variable "ssh_known_hosts" {
   default     = ""
-  description = "Trusted host keys of ssh_host in OpenSSH known_hosts format (output of ssh-keyscan). Host key verification is disabled while this is empty."
+  description = "Verified SSH host keys of ssh_host in OpenSSH known_hosts format. Required in production."
   type        = string
+  nullable    = false
+
+  validation {
+    condition     = !local.is_production || trimspace(var.ssh_known_hosts) != ""
+    error_message = "Set ssh_known_hosts to the verified SFTP host key in production."
+  }
 }
 
 variable "ssh_root_path" {

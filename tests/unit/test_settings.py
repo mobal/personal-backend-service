@@ -1,9 +1,24 @@
 import pytest
+from pydantic import ValidationError
 
 from app.settings import Settings
 
 
 class TestSettings:
+    @pytest.mark.parametrize("stage", ["prod", "Production"])
+    @pytest.mark.parametrize("known_hosts", [None, "", "  "])
+    def test_production_requires_ssh_known_hosts(
+        self, monkeypatch: pytest.MonkeyPatch, stage: str, known_hosts: str | None
+    ):
+        monkeypatch.setenv("STAGE", stage)
+        if known_hosts is None:
+            monkeypatch.delenv("SSH_KNOWN_HOSTS", raising=False)
+        else:
+            monkeypatch.setenv("SSH_KNOWN_HOSTS", known_hosts)
+
+        with pytest.raises(ValidationError, match="SSH_KNOWN_HOSTS"):
+            Settings()
+
     def test_ssh_password_parameter_name_is_read_from_environment(
         self, monkeypatch: pytest.MonkeyPatch
     ):
