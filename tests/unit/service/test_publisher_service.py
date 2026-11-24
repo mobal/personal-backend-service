@@ -5,7 +5,6 @@ import pytest
 from asyncssh import Error as SSHError
 from botocore.exceptions import ClientError
 from fastapi import status
-from pytest_mock import MockerFixture
 
 from app.exceptions import PostNotPublishableException, PublishException
 from app.models.post import Post
@@ -20,14 +19,14 @@ ERROR_MESSAGE: str = "error"
 class TestPublisherService:
     def test_ssh_password_lookup_propagates_ssm_failure(
         self,
-        mocker: MockerFixture,
+        patch_target,
         settings: Settings,
     ):
         ssm_error = ClientError(
             {"Error": {"Code": "AccessDeniedException", "Message": "denied"}},
             "GetParameter",
         )
-        get_parameter = mocker.patch(
+        get_parameter = patch_target(
             "app.settings.parameters.get_parameter", side_effect=ssm_error
         )
 
@@ -41,10 +40,10 @@ class TestPublisherService:
 
     def test_ssh_password_is_loaded_from_secure_parameter(
         self,
-        mocker: MockerFixture,
+        patch_target,
         settings: Settings,
     ):
-        get_parameter = mocker.patch(
+        get_parameter = patch_target(
             "app.settings.parameters.get_parameter", return_value="runtime-password"
         )
 
@@ -56,15 +55,15 @@ class TestPublisherService:
 
     def test_successfully_publish(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(SSHFSStorageService, "write")
-        update_state = mocker.patch.object(PostService, "update_publish_state")
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(SSHFSStorageService, "write")
+        update_state = patch_object(PostService, "update_publish_state")
 
         publisher_service.publish(posts[0].id)
 
@@ -77,16 +76,16 @@ class TestPublisherService:
 
     def test_publish_future_post(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
         posts[0].published_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(SSHFSStorageService, "write")
-        update_state = mocker.patch.object(PostService, "update_publish_state")
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(SSHFSStorageService, "write")
+        update_state = patch_object(PostService, "update_publish_state")
 
         with pytest.raises(PostNotPublishableException) as excinfo:
             publisher_service.publish(posts[0].id)
@@ -98,17 +97,17 @@ class TestPublisherService:
 
     def test_fail_to_publish_due_to_ssh_error(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(
             SSHFSStorageService, "write", side_effect=SSHError(1, ERROR_MESSAGE)
         )
-        update_state = mocker.patch.object(PostService, "update_publish_state")
+        update_state = patch_object(PostService, "update_publish_state")
 
         with pytest.raises(PublishException) as excinfo:
             publisher_service.publish(posts[0].id)
@@ -125,17 +124,15 @@ class TestPublisherService:
 
     def test_fail_to_publish_due_to_os_error(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
-            SSHFSStorageService, "write", side_effect=OSError(ERROR_MESSAGE)
-        )
-        update_state = mocker.patch.object(PostService, "update_publish_state")
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(SSHFSStorageService, "write", side_effect=OSError(ERROR_MESSAGE))
+        update_state = patch_object(PostService, "update_publish_state")
 
         with pytest.raises(PublishException) as excinfo:
             publisher_service.publish(posts[0].id)
@@ -152,7 +149,7 @@ class TestPublisherService:
 
     def test_fail_to_publish_due_to_null_published_at(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         publisher_service: PublisherService,
     ):
@@ -176,9 +173,9 @@ class TestPublisherService:
             },
         )
 
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=post)
-        mock_write = mocker.patch.object(SSHFSStorageService, "write")
-        update_state = mocker.patch.object(PostService, "update_publish_state")
+        patch_object(PostService, "get_post_by_uuid", return_value=post)
+        mock_write = patch_object(SSHFSStorageService, "write")
+        update_state = patch_object(PostService, "update_publish_state")
 
         with pytest.raises(PostNotPublishableException) as excinfo:
             publisher_service.publish(post.id)
@@ -190,15 +187,16 @@ class TestPublisherService:
 
     def test_remove_published_deletes_the_remote_file(
         self,
-        mocker: MockerFixture,
+        patch_object,
+        patch_target,
         posts: list[Post],
         publisher_service: PublisherService,
         settings: Settings,
         sshfs_storage_service: SSHFSStorageService,
     ):
         posts[0].publish_status = "published"
-        delete = mocker.patch.object(SSHFSStorageService, "delete")
-        mocker.patch(
+        delete = patch_object(SSHFSStorageService, "delete")
+        patch_target(
             "app.settings.parameters.get_parameter", return_value="runtime-password"
         )
 
@@ -213,13 +211,13 @@ class TestPublisherService:
 
     def test_remove_published_skips_posts_that_were_never_published(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
         posts[0].publish_status = None
-        delete = mocker.patch.object(SSHFSStorageService, "delete")
+        delete = patch_object(SSHFSStorageService, "delete")
 
         publisher_service.remove_published(posts[0])
 
@@ -231,15 +229,16 @@ class TestPublisherService:
     )
     def test_remove_published_does_not_raise_when_the_remote_fails(
         self,
-        mocker: MockerFixture,
+        patch_object,
+        patch_target,
         error: Exception,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
         posts[0].publish_status = "published"
-        mocker.patch.object(SSHFSStorageService, "delete", side_effect=error)
-        mocker.patch(
+        patch_object(SSHFSStorageService, "delete", side_effect=error)
+        patch_target(
             "app.settings.parameters.get_parameter", return_value="runtime-password"
         )
 
@@ -247,14 +246,15 @@ class TestPublisherService:
 
     def test_remove_published_does_not_raise_when_the_password_lookup_fails(
         self,
-        mocker: MockerFixture,
+        patch_object,
+        patch_target,
         posts: list[Post],
         publisher_service: PublisherService,
         sshfs_storage_service: SSHFSStorageService,
     ):
         posts[0].publish_status = "published"
-        delete = mocker.patch.object(SSHFSStorageService, "delete")
-        mocker.patch(
+        delete = patch_object(SSHFSStorageService, "delete")
+        patch_target(
             "app.settings.parameters.get_parameter", side_effect=RuntimeError("ssm")
         )
 

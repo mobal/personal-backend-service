@@ -58,7 +58,8 @@ jobs:
 
     - name: Running tests with rstest and generate coverage
       run: |
-        uv run rstest -n auto --cov=app --cov-branch --cov-report=term --cov-report=xml:$Coverage_File
+        make test
+        uv run coverage xml -o "$Coverage_File"
 
     - name: Build and verify Lambda artifacts
       run: make build

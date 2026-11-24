@@ -1,21 +1,67 @@
 import base64
 import os
 import uuid
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from random import randint
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import boto3
 import pytest
+from faker import Faker
 from moto import mock_aws
 
 if TYPE_CHECKING:
     from app.models.post import Attachment, Post
     from app.settings import Settings
 
-# Do not import from app/ at module level here: rstest's parallel workers load this
-# file before coverage starts, so the import-time lines of those modules would be
-# reported as uncovered. Import inside the fixtures instead (annotations are lazy).
+# Integration modules import the application during collection.
+os.environ.update(
+    {
+        "APP_NAME": "personal-backend-service",
+        "ATTACHMENTS_BUCKET_NAME": "attachments",
+        "AWS_ACCESS_KEY_ID": "access_key_id",
+        "AWS_DEFAULT_REGION": "eu-central-1",
+        "AWS_SECRET_ACCESS_KEY": "secret_access_key",
+        "DEBUG": "true",
+        "JWT_SECRET_SSM_PARAM_NAME": "/dev/secrets/secret",
+        "JWT_SECRET_SSM_PARAM_VALUE": "9f4a2c8e1b7d0f3a6e5c9b2a4d7f0e1c3f8a9c7e2b1d0f5a6e4c8b9a2d7f0e1c",
+        "POWERTOOLS_LOG_LEVEL": "DEBUG",
+        "SSH_HOST": "localhost",
+        "SSH_PASSWORD_SSM_PARAM_NAME": "/test/personal-backend-service/ssh/password",
+        "SSH_USERNAME": "sam",
+        "SSH_ROOT_PATH": "/root",
+        "STAGE": "test",
+    }
+)
+
+
+@pytest.fixture
+def patch_object():
+    with ExitStack() as patches:
+
+        def replace(obj, name, *args, **kwargs):
+            return patches.enter_context(patch.object(obj, name, *args, **kwargs))
+
+        yield replace
+
+
+@pytest.fixture
+def patch_target():
+    with ExitStack() as patches:
+
+        def replace(target, *args, **kwargs):
+            return patches.enter_context(patch(target, *args, **kwargs))
+
+        yield replace
+
+
+@pytest.fixture
+def faker():
+    generator = Faker()
+    generator.seed_instance(0)
+    return generator
 
 
 @pytest.fixture(autouse=True)

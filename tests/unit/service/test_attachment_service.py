@@ -4,7 +4,6 @@ from unittest.mock import ANY
 
 import pytest
 from fastapi import HTTPException, status
-from pytest_mock import MockerFixture
 
 from app.exceptions import AttachmentNotFoundException, PostNotFoundException
 from app.models.post import Attachment, Post
@@ -41,8 +40,8 @@ def post_response_with_attachment(attachment: Attachment) -> PostResponse:
 
 
 class TestAttachmentService:
-    def test_rejects_oversized_encoded_data_before_decoding(self, mocker):
-        decode = mocker.patch("app.schemas.attachment_schema.base64.b64decode")
+    def test_rejects_oversized_encoded_data_before_decoding(self, patch_target):
+        decode = patch_target("app.schemas.attachment_schema.base64.b64decode")
 
         with pytest.raises(ValueError, match="maximum size"):
             CreateAttachment(
@@ -53,15 +52,15 @@ class TestAttachmentService:
 
     def test_successfully_add_attachment(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(
             S3StorageService,
             "put_object",
             return_value={
@@ -69,7 +68,7 @@ class TestAttachmentService:
                 "ContentType": "plain/text",
             },
         )
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "append_attachment")
 
         encoded_data = base64.b64encode(test_data).decode("utf-8")
         result = attachment_service.add_attachment(
@@ -89,15 +88,15 @@ class TestAttachmentService:
 
     def test_successfully_add_attachment_with_custom_display_name(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(
             S3StorageService,
             "put_object",
             return_value={
@@ -105,7 +104,7 @@ class TestAttachmentService:
                 "ContentType": "plain/text",
             },
         )
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "append_attachment")
 
         encoded_data = base64.b64encode(test_data).decode("utf-8")
         result = attachment_service.add_attachment(
@@ -123,22 +122,20 @@ class TestAttachmentService:
 
     def test_successfully_extend_attachments(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(
-            PostService, "get_post_by_uuid", return_value=post_with_attachment
-        )
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=post_with_attachment)
+        patch_object(
             S3StorageService,
             "put_object",
             return_value={"ContentLength": len(test_data), "ContentType": "plain/text"},
         )
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "append_attachment")
 
         encoded_data = base64.b64encode(test_data).decode("utf-8")
         result = attachment_service.add_attachment(
@@ -154,15 +151,15 @@ class TestAttachmentService:
 
     def test_sanitizes_object_name_and_sets_safe_content_metadata(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(PostService, "append_attachment")
-        mocker.patch.object(S3StorageService, "put_object")
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(PostService, "append_attachment")
+        patch_object(S3StorageService, "put_object")
 
         result = attachment_service.add_attachment(
             posts[0].id,
@@ -183,18 +180,18 @@ class TestAttachmentService:
 
     def test_deletes_uploaded_object_when_post_update_fails(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(
             PostService, "append_attachment", side_effect=RuntimeError("db failed")
         )
-        mocker.patch.object(S3StorageService, "put_object")
-        mocker.patch.object(S3StorageService, "delete_object")
+        patch_object(S3StorageService, "put_object")
+        patch_object(S3StorageService, "delete_object")
 
         with pytest.raises(RuntimeError, match="db failed"):
             attachment_service.add_attachment(
@@ -211,13 +208,13 @@ class TestAttachmentService:
 
     def test_fail_to_add_attachment_due_to_post_not_found(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
         test_data: bytes,
     ):
-        mocker.patch.object(
+        patch_object(
             PostService, "get_post_by_uuid", side_effect=PostNotFoundException()
         )
 
@@ -232,13 +229,13 @@ class TestAttachmentService:
 
     def test_successfully_get_attachments(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment: Attachment,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
     ):
-        mocker.patch.object(
+        patch_object(
             PostService,
             "get_post",
             return_value=post_response_with_attachment(attachment),
@@ -251,12 +248,12 @@ class TestAttachmentService:
 
     def test_successfully_get_attachments_when_none(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(PostService, "get_post", return_value=posts[0])
+        patch_object(PostService, "get_post", return_value=posts[0])
 
         attachments = attachment_service.get_attachments(posts[0].id)
 
@@ -264,14 +261,12 @@ class TestAttachmentService:
 
     def test_fail_to_get_attachments_due_to_post_not_found(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(
-            PostService, "get_post", side_effect=PostNotFoundException()
-        )
+        patch_object(PostService, "get_post", side_effect=PostNotFoundException())
 
         with pytest.raises(PostNotFoundException) as exc_info:
             attachment_service.get_attachments(posts[0].id)
@@ -281,13 +276,13 @@ class TestAttachmentService:
 
     def test_successfully_get_attachment_by_name(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment: Attachment,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
     ):
-        mocker.patch.object(
+        patch_object(
             PostService,
             "get_post",
             return_value=post_response_with_attachment(attachment),
@@ -304,15 +299,13 @@ class TestAttachmentService:
 
     def test_fail_to_get_attachment_by_name_due_to_post_not_found(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment: Attachment,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(
-            PostService, "get_post", side_effect=PostNotFoundException()
-        )
+        patch_object(PostService, "get_post", side_effect=PostNotFoundException())
 
         with pytest.raises(PostNotFoundException) as exc_info:
             attachment_service.get_attachment_by_id(posts[0].id, attachment.id)
@@ -322,13 +315,13 @@ class TestAttachmentService:
 
     def test_fail_to_get_attachment_by_name_due_to_not_found(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment: Attachment,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
     ):
-        mocker.patch.object(
+        patch_object(
             PostService,
             "get_post",
             return_value=post_response_with_attachment(attachment),
@@ -344,14 +337,14 @@ class TestAttachmentService:
 
     def test_fail_to_get_attachment_when_post_has_no_attachments(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(PostService, "get_post", return_value=PostResponse())
-        exception_log = mocker.patch.object(attachment_service._logger, "exception")
-        error_log = mocker.patch.object(attachment_service._logger, "error")
+        patch_object(PostService, "get_post", return_value=PostResponse())
+        exception_log = patch_object(attachment_service._logger, "exception")
+        error_log = patch_object(attachment_service._logger, "error")
 
         with pytest.raises(AttachmentNotFoundException):
             attachment_service.get_attachment_by_id(posts[0].id, str(uuid.uuid4()))
@@ -362,13 +355,13 @@ class TestAttachmentService:
 
     def test_get_attachment_by_id_sanitizes_control_characters_in_logs(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
     ):
-        mocker.patch.object(PostService, "get_post", return_value=PostResponse())
-        info_log = mocker.patch.object(attachment_service._logger, "info")
-        error_log = mocker.patch.object(attachment_service._logger, "error")
+        patch_object(PostService, "get_post", return_value=PostResponse())
+        info_log = patch_object(attachment_service._logger, "info")
+        error_log = patch_object(attachment_service._logger, "error")
 
         with pytest.raises(AttachmentNotFoundException):
             attachment_service.get_attachment_by_id(
@@ -387,17 +380,17 @@ class TestAttachmentService:
 
     def test_download_url_signs_published_attachment_on_demand(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
         s3_storage_service: S3StorageService,
     ):
         attachment = post_with_attachment.attachments[0]
-        mocker.patch.object(
+        patch_object(
             PostService, "get_published_post_by_uuid", return_value=post_with_attachment
         )
-        mocker.patch.object(
+        patch_object(
             S3StorageService,
             "generate_presigned_download_url",
             return_value="https://example.com/signed-download",
@@ -417,15 +410,15 @@ class TestAttachmentService:
 
     def test_download_url_rejects_unknown_attachment(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_with_attachment: Post,
         s3_storage_service: S3StorageService,
     ):
-        mocker.patch.object(
+        patch_object(
             PostService, "get_published_post_by_uuid", return_value=post_with_attachment
         )
-        mocker.patch.object(S3StorageService, "generate_presigned_download_url")
+        patch_object(S3StorageService, "generate_presigned_download_url")
 
         with pytest.raises(AttachmentNotFoundException):
             attachment_service.get_attachment_download_url(
@@ -436,15 +429,15 @@ class TestAttachmentService:
 
     def test_successfully_add_attachment_with_unknown_mime_type(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(
             S3StorageService,
             "put_object",
             return_value={
@@ -452,7 +445,7 @@ class TestAttachmentService:
                 "ContentType": "application/octet-stream",
             },
         )
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "append_attachment")
 
         result = attachment_service.add_attachment(
             posts[0].id, "test.foo", test_data.decode(), "test.foo"
@@ -467,13 +460,13 @@ class TestAttachmentService:
 
     def test_fail_to_add_attachment_due_to_file_too_large(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(PostService, "append_attachment")
 
         large_data = b"x" * (MAX_ATTACHMENT_SIZE + 1)
         encoded_data = base64.b64encode(large_data).decode("utf-8")
@@ -488,15 +481,15 @@ class TestAttachmentService:
 
     def test_successfully_add_attachment_under_limit(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
         test_data: bytes,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(
             S3StorageService,
             "put_object",
             return_value={
@@ -504,7 +497,7 @@ class TestAttachmentService:
                 "ContentType": "plain/text",
             },
         )
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "append_attachment")
 
         encoded_data = base64.b64encode(test_data).decode("utf-8")
         result = attachment_service.add_attachment(
@@ -532,19 +525,19 @@ class TestAttachmentService:
 
     def test_add_attachment_with_exactly_the_maximum_size(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
     ):
-        mocker.patch.object(PostService, "get_post_by_uuid", return_value=posts[0])
-        mocker.patch.object(PostService, "append_attachment")
+        patch_object(PostService, "get_post_by_uuid", return_value=posts[0])
+        patch_object(PostService, "append_attachment")
 
         largest_data = b"x" * MAX_ATTACHMENT_SIZE
         encoded_data = base64.b64encode(largest_data).decode("utf-8")
 
-        mocker.patch.object(
+        patch_object(
             S3StorageService,
             "put_object",
             return_value={
@@ -563,7 +556,7 @@ class TestAttachmentService:
 
     def test_delete_attachments_removes_every_object(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_with_attachment: Post,
         s3_storage_service: S3StorageService,
@@ -572,7 +565,7 @@ class TestAttachmentService:
             update={"id": str(uuid.uuid4()), "name": "/2026/09/05/post/second.txt"}
         )
         post_with_attachment.attachments.append(second)
-        delete_object = mocker.patch.object(S3StorageService, "delete_object")
+        delete_object = patch_object(S3StorageService, "delete_object")
 
         attachment_service.delete_attachments(post_with_attachment)
 
@@ -583,7 +576,7 @@ class TestAttachmentService:
 
     def test_delete_attachments_keeps_going_after_a_failure(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_with_attachment: Post,
         s3_storage_service: S3StorageService,
@@ -592,7 +585,7 @@ class TestAttachmentService:
             update={"id": str(uuid.uuid4()), "name": "/2026/09/05/post/second.txt"}
         )
         post_with_attachment.attachments.append(second)
-        delete_object = mocker.patch.object(
+        delete_object = patch_object(
             S3StorageService, "delete_object", side_effect=[RuntimeError("boom"), {}]
         )
 
@@ -602,12 +595,12 @@ class TestAttachmentService:
 
     def test_delete_attachments_without_attachments_does_nothing(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         posts: list[Post],
         s3_storage_service: S3StorageService,
     ):
-        delete_object = mocker.patch.object(S3StorageService, "delete_object")
+        delete_object = patch_object(S3StorageService, "delete_object")
         posts[0].attachments = None
 
         attachment_service.delete_attachments(posts[0])
@@ -616,12 +609,12 @@ class TestAttachmentService:
 
     def test_get_attachments_can_include_unpublished_posts(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
     ):
-        mocker.patch.object(
+        patch_object(
             PostService,
             "get_post",
             return_value=post_response_with_attachment(
@@ -637,16 +630,16 @@ class TestAttachmentService:
 
     def test_get_attachment_download_url_can_include_unpublished_posts(
         self,
-        mocker: MockerFixture,
+        patch_object,
         attachment_service: AttachmentService,
         post_service: PostService,
         post_with_attachment: Post,
         s3_storage_service: S3StorageService,
     ):
-        readable = mocker.patch.object(
+        readable = patch_object(
             PostService, "get_readable_post_by_uuid", return_value=post_with_attachment
         )
-        mocker.patch.object(
+        patch_object(
             S3StorageService,
             "generate_presigned_download_url",
             return_value="https://example.com/signed",

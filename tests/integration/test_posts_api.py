@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from pytest_mock import MockerFixture
 from tests.helpers.utils import generate_jwt_token
 
 from app.models.post import Post
@@ -71,12 +70,12 @@ class TestPostsApi:
 
     def test_get_posts_pages_are_ordered_across_pages(
         self,
-        mocker: MockerFixture,
+        patch_target,
         posts: list[Post],
         posts_table,
         test_client: TestClient,
     ):
-        mocker.patch("app.services.post_service.POSTS_PAGE_SIZE", 4)
+        patch_target("app.services.post_service.POSTS_PAGE_SIZE", 4)
         now = datetime.now(UTC)
         every_post = [item["id"] for item in posts_table.scan()["Items"]]
         for age_in_days, post_id in enumerate(
@@ -385,15 +384,13 @@ class TestPostsApi:
     def test_delete_post_cleans_up_its_attachments_and_published_file(
         self,
         jwt_secret_ssm_param_value: str,
-        mocker: MockerFixture,
+        patch_object,
         post_with_attachment: Post,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        delete_attachments = mocker.patch.object(
-            AttachmentService, "delete_attachments"
-        )
-        remove_published = mocker.patch.object(PublisherService, "remove_published")
+        delete_attachments = patch_object(AttachmentService, "delete_attachments")
+        remove_published = patch_object(PublisherService, "remove_published")
         jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
 
         response = test_client.delete(
@@ -409,12 +406,12 @@ class TestPostsApi:
     def test_delete_post_succeeds_when_the_cleanup_fails(
         self,
         jwt_secret_ssm_param_value: str,
-        mocker: MockerFixture,
+        patch_object,
         post_with_attachment: Post,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        mocker.patch.object(
+        patch_object(
             S3StorageService, "delete_object", side_effect=RuntimeError("s3 down")
         )
         jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
@@ -433,14 +430,12 @@ class TestPostsApi:
     def test_delete_post_does_not_clean_up_a_post_that_was_not_found(
         self,
         jwt_secret_ssm_param_value: str,
-        mocker: MockerFixture,
+        patch_object,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        delete_attachments = mocker.patch.object(
-            AttachmentService, "delete_attachments"
-        )
-        remove_published = mocker.patch.object(PublisherService, "remove_published")
+        delete_attachments = patch_object(AttachmentService, "delete_attachments")
+        remove_published = patch_object(PublisherService, "remove_published")
         jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
 
         response = test_client.delete(
@@ -763,14 +758,14 @@ class TestPostsApi:
 
     def test_successfully_publish_post(
         self,
-        mocker,
+        patch_object,
         jwt_secret_ssm_param_value: str,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
         jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
-        publish = mocker.patch.object(PublisherService, "publish")
+        publish = patch_object(PublisherService, "publish")
 
         response = test_client.post(
             f"{BASE_URL}/{posts[0].id}/publish",

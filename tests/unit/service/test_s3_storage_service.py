@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -39,7 +40,7 @@ class TestS3StorageService:
     def test_fail_to_create_bucket_due_to_already_exists(
         self,
         s3_storage_service: S3StorageService,
-        mocker,
+        patch_object,
     ):
         client_error = ClientError(
             {
@@ -50,9 +51,7 @@ class TestS3StorageService:
             },
             "CreateBucket",
         )
-        mocker.patch.object(
-            s3_storage_service._s3, "create_bucket", side_effect=client_error
-        )
+        patch_object(s3_storage_service._s3, "create_bucket", side_effect=client_error)
 
         with pytest.raises(ClientError) as exc_info:
             s3_storage_service.create_bucket("test-bucket")
@@ -117,7 +116,7 @@ class TestS3StorageService:
     def test_fail_to_get_object_due_to_race_condition(
         self,
         s3_storage_service: S3StorageService,
-        mocker,
+        patch_object,
     ):
         client_error = ClientError(
             {
@@ -128,10 +127,10 @@ class TestS3StorageService:
             },
             "GetObject",
         )
-        mock_obj = mocker.Mock()
+        mock_obj = Mock()
         mock_obj.load.return_value = None
         mock_obj.get.side_effect = client_error
-        mocker.patch.object(s3_storage_service._s3, "Object", return_value=mock_obj)
+        patch_object(s3_storage_service._s3, "Object", return_value=mock_obj)
 
         with pytest.raises(ClientError) as exc_info:
             s3_storage_service.get_object(BUCKET_NAME, OBJECT_KEY)
@@ -190,10 +189,10 @@ class TestS3StorageService:
         assert query["X-Amz-Signature"]
 
     def test_put_object_does_not_send_an_acl(
-        self, s3_storage_service: S3StorageService, mocker
+        self, s3_storage_service: S3StorageService, patch_object
     ):
-        s3_object = mocker.Mock()
-        mocker.patch.object(s3_storage_service._s3, "Object", return_value=s3_object)
+        s3_object = Mock()
+        patch_object(s3_storage_service._s3, "Object", return_value=s3_object)
 
         s3_storage_service.put_object(BUCKET_NAME, OBJECT_KEY, b"data")
 
@@ -202,10 +201,10 @@ class TestS3StorageService:
         )
 
     def test_put_object_persists_content_metadata(
-        self, s3_storage_service: S3StorageService, mocker
+        self, s3_storage_service: S3StorageService, patch_object
     ):
-        s3_object = mocker.Mock()
-        mocker.patch.object(s3_storage_service._s3, "Object", return_value=s3_object)
+        s3_object = Mock()
+        patch_object(s3_storage_service._s3, "Object", return_value=s3_object)
 
         s3_storage_service.put_object(
             BUCKET_NAME,
@@ -233,15 +232,15 @@ class TestS3StorageService:
     def test_fail_to_put_object_due_to_client_error(
         self,
         s3_storage_service: S3StorageService,
-        mocker,
+        patch_object,
     ):
         client_error = ClientError(
             {"Error": {"Code": "InternalError", "Message": "Upload failed"}},
             "PutObject",
         )
-        mock_obj = mocker.Mock()
+        mock_obj = Mock()
         mock_obj.put.side_effect = client_error
-        mocker.patch.object(s3_storage_service._s3, "Object", return_value=mock_obj)
+        patch_object(s3_storage_service._s3, "Object", return_value=mock_obj)
 
         with pytest.raises(ClientError) as exc_info:
             s3_storage_service.put_object(BUCKET_NAME, "key", b"data")
@@ -268,7 +267,6 @@ class TestS3StorageService:
     def test_abort_put_object_multipart_on_client_error(
         self,
         s3_storage_service: S3StorageService,
-        mocker,
     ):
         upload_id = str(uuid.uuid4())
         object_key = str(uuid.uuid4())
@@ -281,7 +279,7 @@ class TestS3StorageService:
             },
             "UploadPart",
         )
-        s3_client = mocker.Mock()
+        s3_client = Mock()
         s3_client.create_multipart_upload.return_value = {"UploadId": upload_id}
         s3_client.upload_part.side_effect = client_error
         s3_storage_service._s3_client = s3_client

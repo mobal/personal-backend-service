@@ -8,10 +8,10 @@ from app import api_handler
 
 
 class TestExceptionLogging:
-    def test_http_exception_handler_does_not_log_a_traceback(self, mocker):
-        exception_log = mocker.patch.object(api_handler.logger, "exception")
-        error_log = mocker.patch.object(api_handler.logger, "error")
-        info_log = mocker.patch.object(api_handler.logger, "info")
+    def test_http_exception_handler_does_not_log_a_traceback(self, patch_object):
+        exception_log = patch_object(api_handler.logger, "exception")
+        error_log = patch_object(api_handler.logger, "error")
+        info_log = patch_object(api_handler.logger, "info")
 
         response = api_handler.http_exception_handler(
             Mock(),
@@ -35,10 +35,10 @@ class TestExceptionLogging:
 
         assert response.headers["Allow"] == "GET"
 
-    def test_cloud_error_handler_logs_the_cause_without_exposing_it(self, mocker):
-        exception_log = mocker.patch.object(api_handler.logger, "exception")
-        error_log = mocker.patch.object(api_handler.logger, "error")
-        mocker.patch.object(api_handler.settings, "debug", False)
+    def test_cloud_error_handler_logs_the_cause_without_exposing_it(self, patch_object):
+        exception_log = patch_object(api_handler.logger, "exception")
+        error_log = patch_object(api_handler.logger, "error")
+        patch_object(api_handler.settings, "debug", False)
         error = ClientError(
             {"Error": {"Code": "InternalError", "Message": "failed"}}, "PutItem"
         )
@@ -51,8 +51,10 @@ class TestExceptionLogging:
         error_log.assert_called_once()
         assert error_log.call_args.kwargs["exc_info"] is error
 
-    def test_unhandled_error_handler_returns_the_standard_error_shape(self, mocker):
-        error_log = mocker.patch.object(api_handler.logger, "error")
+    def test_unhandled_error_handler_returns_the_standard_error_shape(
+        self, patch_object
+    ):
+        error_log = patch_object(api_handler.logger, "error")
         error = RuntimeError("database password is hunter2")
 
         response = api_handler.unhandled_exception_handler(Mock(), error)

@@ -399,7 +399,7 @@ uv sync
 # Run locally (hot-reload)
 uv run uvicorn app.api_handler:app --reload --port 8080
 
-# Run tests (rstest, a pytest-compatible runner; parallel by default)
+# Run tests with rstest (parallel by default)
 uv run rstest
 
 # Unit tests only
@@ -408,9 +408,8 @@ uv run rstest tests/unit
 # Integration tests only
 uv run rstest tests/integration
 
-# With branch coverage (keep app/ imports out of tests/conftest.py module level,
-# otherwise rstest workers miss their import-time lines)
-uv run rstest --cov=app --cov-branch
+# Run the suite with branch coverage
+make test
 
 # Lint
 uv run ruff check app/ tests/

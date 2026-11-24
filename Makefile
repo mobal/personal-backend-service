@@ -51,7 +51,10 @@ check: bandit format-check lint ty test ## Run the static checks and the tests, 
 ##@ Tests
 
 test: ## Run the tests in parallel with branch coverage (TESTS=tests/unit to narrow)
-	uv run rstest $(TESTS) -n auto --cov=app --cov-branch --cov-report=term-missing
+	uv run coverage erase
+	COVERAGE_PROCESS_START="$(CURDIR)/pyproject.toml" uv run rstest $(TESTS) -n auto
+	uv run coverage combine
+	uv run coverage report -m
 
 test-fast: ## Run the tests in parallel without coverage (TESTS=tests/unit to narrow)
 	uv run rstest $(TESTS)

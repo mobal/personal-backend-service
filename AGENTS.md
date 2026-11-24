@@ -14,7 +14,7 @@
 - Pydantic contracts: `app/models/`
 - Terraform: `infrastructure/`
 - Configuration: `app/settings.py` using `pydantic-settings`
-- Tests use `moto.mock_aws`, seeded SSM parameters, and pytest env config from `pyproject.toml`
+- Tests use `moto.mock_aws`, seeded SSM parameters, and test environment settings from `tests/conftest.py`
 - `.env` through `.env.prod` load with `override=True`; later files win
 
 These facts may become stale. Inspect the repository before changing code; the repository is authoritative.

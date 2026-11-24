@@ -5,7 +5,6 @@ from unittest.mock import ANY
 import pytest
 from botocore.exceptions import ClientError
 from fastapi import HTTPException, status
-from pytest_mock import MockerFixture
 
 from app.exceptions import PostAlreadyExistsException, PostNotFoundException
 from app.models.post import Post
@@ -22,13 +21,13 @@ SINGLE_DIGIT_DATE = datetime(2026, 2, 3, tzinfo=UTC)
 class TestPostService:
     def test_successfully_create_post(
         self,
-        mocker: MockerFixture,
+        patch_object,
         make_post,
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(PostRepository, "get_post_by_title", return_value=None)
-        mocker.patch.object(PostRepository, "create_post")
+        patch_object(PostRepository, "get_post_by_title", return_value=None)
+        patch_object(PostRepository, "create_post")
 
         post = make_post()
         result = post_service.create_post(
@@ -49,12 +48,12 @@ class TestPostService:
 
     def test_fail_to_create_post_due_to_already_exists_by_title(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_title", return_value=posts[0].model_dump()
         )
 
@@ -78,13 +77,13 @@ class TestPostService:
 
     def test_successfully_create_post_despite_soft_deleted_post_with_same_title(
         self,
-        mocker: MockerFixture,
+        patch_object,
         make_post,
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(PostRepository, "get_post_by_title", return_value=None)
-        mocker.patch.object(PostRepository, "create_post")
+        patch_object(PostRepository, "get_post_by_title", return_value=None)
+        patch_object(PostRepository, "create_post")
 
         post = make_post()
         result = post_service.create_post(
@@ -100,11 +99,11 @@ class TestPostService:
 
     def test_successfully_delete_post(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(PostRepository, "update_post")
+        patch_object(PostRepository, "update_post")
 
         post_service.delete_post("some-uuid")
 
@@ -116,7 +115,7 @@ class TestPostService:
 
     def test_fail_to_delete_post_due_to_not_found_exception(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_repository: PostRepository,
         post_service: PostService,
     ):
@@ -126,7 +125,7 @@ class TestPostService:
                 "Message": "The conditional request failed",
             }
         }
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "update_post",
             side_effect=ClientError(error_response, "UpdateItem"),
@@ -141,12 +140,12 @@ class TestPostService:
 
     def test_successfully_get_post(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_uuid", return_value=posts[0].model_dump()
         )
 
@@ -157,12 +156,12 @@ class TestPostService:
 
     def test_successfully_get_post_renders_markdown_to_html(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "get_post_by_uuid",
             return_value=posts[0].model_dump() | {"content": "**bold** *italic*"},
@@ -175,13 +174,13 @@ class TestPostService:
 
     def test_get_post_returns_stable_attachment_url(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_with_attachment: Post,
         post_service: PostService,
     ):
         stored_post = post_with_attachment.model_dump()
         stored_post["attachments"][0]["url"] = "https://old-public-url.example.com"
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "get_post_by_uuid",
             return_value=stored_post,
@@ -197,7 +196,7 @@ class TestPostService:
 
     def test_successfully_get_post_sanitizes_xss_from_markdown(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
@@ -207,7 +206,7 @@ class TestPostService:
             "<img src=x onerror=alert(1)> "
             '<a href="javascript:alert(1)">click</a>'
         )
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "get_post_by_uuid",
             return_value=posts[0].model_dump() | {"content": malicious_content},
@@ -222,12 +221,12 @@ class TestPostService:
 
     def test_fail_to_get_post_due_to_not_found_exception(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(PostRepository, "get_post_by_uuid", return_value=None)
+        patch_object(PostRepository, "get_post_by_uuid", return_value=None)
 
         with pytest.raises(PostNotFoundException) as excinfo:
             post_service.get_post(posts[0].id)
@@ -238,34 +237,32 @@ class TestPostService:
         post_repository.get_post_by_uuid.assert_called_once_with(posts[0].id)
 
     def test_fail_to_get_unpublished_post(
-        self, mocker, posts, post_repository, post_service
+        self, patch_object, posts, post_repository, post_service
     ):
         unpublished = posts[0].model_dump() | {"published_at": None}
-        mocker.patch.object(
-            PostRepository, "get_post_by_uuid", return_value=unpublished
-        )
+        patch_object(PostRepository, "get_post_by_uuid", return_value=unpublished)
 
         with pytest.raises(PostNotFoundException):
             post_service.get_post(posts[0].id)
 
     def test_fail_to_get_future_post(
-        self, mocker, posts, post_repository, post_service
+        self, patch_object, posts, post_repository, post_service
     ):
         future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
         scheduled = posts[0].model_dump() | {"published_at": future}
-        mocker.patch.object(PostRepository, "get_post_by_uuid", return_value=scheduled)
+        patch_object(PostRepository, "get_post_by_uuid", return_value=scheduled)
 
         with pytest.raises(PostNotFoundException):
             post_service.get_post(posts[0].id)
 
     def test_successfully_update_post(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
     ) -> None:
-        mocker.patch.object(PostRepository, "update_post")
+        patch_object(PostRepository, "update_post")
 
         post_service.update_post(
             posts[0].id, {"content": "Updated content", "title": "Updated title"}
@@ -285,7 +282,7 @@ class TestPostService:
     def test_renaming_an_unpublished_post_recomputes_slug_and_path(
         self,
         publication_state: str,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
@@ -295,10 +292,10 @@ class TestPostService:
             if publication_state == "draft"
             else (datetime.now(UTC) + timedelta(days=1)).isoformat()
         )
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_uuid", return_value=posts[0].model_dump()
         )
-        mocker.patch.object(PostRepository, "update_post")
+        patch_object(PostRepository, "update_post")
 
         post_service.update_post(posts[0].id, {"title": "Updated title"})
 
@@ -310,18 +307,18 @@ class TestPostService:
 
     def test_renaming_a_published_post_still_rejects_a_duplicate_title(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_service: PostService,
     ) -> None:
-        mocker.patch.object(PostRepository, "update_post")
+        patch_object(PostRepository, "update_post")
 
         with pytest.raises(PostAlreadyExistsException):
             post_service.update_post(posts[0].id, {"title": posts[1].title})
 
     def test_fail_to_update_post_due_post_not_found_exception(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
@@ -332,7 +329,7 @@ class TestPostService:
                 "Message": "The conditional request failed",
             }
         }
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "update_post",
             side_effect=ClientError(error_response, "UpdateItem"),
@@ -347,11 +344,11 @@ class TestPostService:
 
     def test_successfully_get_archive(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_service: PostService,
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_all_posts", return_value=[posts[0].model_dump()]
         )
 
@@ -364,10 +361,10 @@ class TestPostService:
 
     def test_successfully_get_archive_and_return_none(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
     ):
-        mocker.patch.object(PostRepository, "get_all_posts", return_value=[])
+        patch_object(PostRepository, "get_all_posts", return_value=[])
 
         result = post_service.get_archive()
 
@@ -375,7 +372,7 @@ class TestPostService:
 
     def test_archive_counts_every_post_of_a_busy_month(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
     ):
         january = [
@@ -384,9 +381,7 @@ class TestPostService:
         february = [
             {"id": str(uuid.uuid4()), "published_at": "2026-02-01T10:00:00+00:00"}
         ]
-        mocker.patch.object(
-            PostRepository, "get_all_posts", return_value=february + january
-        )
+        patch_object(PostRepository, "get_all_posts", return_value=february + january)
 
         result = post_service.get_archive()
 
@@ -395,12 +390,12 @@ class TestPostService:
 
     def test_successfully_get_post_by_post_path(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_service: PostService,
         post_repository: PostRepository,
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_post_path", return_value=posts[0].model_dump()
         )
 
@@ -414,13 +409,13 @@ class TestPostService:
 
     def test_get_post_by_post_path_falls_back_to_unpadded_path(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_service: PostService,
         post_repository: PostRepository,
     ):
         """Legacy posts stored with unpadded month/day are still found."""
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "get_post_by_post_path",
             side_effect=[None, posts[0].model_dump()],
@@ -437,12 +432,12 @@ class TestPostService:
 
     def test_fail_to_get_post_by_post_path_due_post_not_found_exception(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_service: PostService,
         post_repository: PostRepository,
     ):
-        mocker.patch.object(PostRepository, "get_post_by_post_path", return_value=None)
+        patch_object(PostRepository, "get_post_by_post_path", return_value=None)
 
         dt = SINGLE_DIGIT_DATE
         post_path = f"{dt:%Y/%m/%d}/{posts[0].slug}"
@@ -460,12 +455,12 @@ class TestPostService:
 
     def test_successfully_get_posts(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_repository: PostRepository,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "get_all_posts",
             return_value=[post.model_dump() for post in posts],
@@ -484,12 +479,12 @@ class TestPostService:
 
     def test_successfully_get_post_by_uuid(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_repository: PostRepository,
         post_service: PostService,
         posts: list[Post],
     ):
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_uuid", return_value=posts[0].model_dump()
         )
 
@@ -500,11 +495,11 @@ class TestPostService:
 
     def test_fail_to_get_post_by_uuid_not_found(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_repository: PostRepository,
         post_service: PostService,
     ):
-        mocker.patch.object(PostRepository, "get_post_by_uuid", return_value=None)
+        patch_object(PostRepository, "get_post_by_uuid", return_value=None)
 
         invalid_id = str(uuid.uuid4())
 
@@ -518,7 +513,7 @@ class TestPostService:
 
     def test_fail_to_delete_post_due_to_unexpected_client_error(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_repository: PostRepository,
         post_service: PostService,
     ):
@@ -528,7 +523,7 @@ class TestPostService:
                 "Message": "Something went wrong",
             }
         }
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "update_post",
             side_effect=ClientError(error_response, "UpdateItem"),
@@ -541,7 +536,7 @@ class TestPostService:
 
     def test_fail_to_update_post_due_to_unexpected_client_error(
         self,
-        mocker: MockerFixture,
+        patch_object,
         posts: list[Post],
         post_repository: PostRepository,
         post_service: PostService,
@@ -552,7 +547,7 @@ class TestPostService:
                 "Message": "Something went wrong",
             }
         }
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "update_post",
             side_effect=ClientError(error_response, "UpdateItem"),
@@ -565,12 +560,12 @@ class TestPostService:
 
     def test_get_post_returns_a_draft_only_when_unpublished_posts_are_included(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         posts: list[Post],
     ):
         posts[0].published_at = None
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_uuid", return_value=posts[0].model_dump()
         )
 
@@ -582,12 +577,12 @@ class TestPostService:
 
     def test_get_post_never_returns_a_deleted_post(
         self,
-        mocker: MockerFixture,
+        patch_object,
         post_service: PostService,
         posts: list[Post],
     ):
         posts[0].deleted_at = datetime.now(UTC).isoformat()
-        mocker.patch.object(
+        patch_object(
             PostRepository, "get_post_by_uuid", return_value=posts[0].model_dump()
         )
 
@@ -607,16 +602,16 @@ class TestPostService:
         ]
 
     def test_get_posts_pages_through_every_post_newest_first(
-        self, mocker: MockerFixture, post_service: PostService
+        self, patch_object, patch_target, post_service: PostService
     ):
         summaries = self._summaries(7)
         # The repository scans in hash order, not publication order.
-        mocker.patch.object(
+        patch_object(
             PostRepository,
             "get_all_posts",
             return_value=sorted(summaries, key=lambda post: post["id"][::-1]),
         )
-        mocker.patch("app.services.post_service.POSTS_PAGE_SIZE", 3)
+        patch_target("app.services.post_service.POSTS_PAGE_SIZE", 3)
 
         ids: list[str] = []
         cursor = None
@@ -633,11 +628,9 @@ class TestPostService:
         assert ids == [post["id"] for post in reversed(summaries)]
 
     def test_get_posts_returns_no_cursor_when_everything_fits_on_one_page(
-        self, mocker: MockerFixture, post_service: PostService
+        self, patch_object, post_service: PostService
     ):
-        mocker.patch.object(
-            PostRepository, "get_all_posts", return_value=self._summaries(3)
-        )
+        patch_object(PostRepository, "get_all_posts", return_value=self._summaries(3))
 
         page = post_service.get_posts()
 
@@ -645,13 +638,13 @@ class TestPostService:
         assert page.exclusive_start_key is None
 
     def test_get_posts_cursor_survives_the_removal_of_its_post(
-        self, mocker: MockerFixture, post_service: PostService
+        self, patch_object, patch_target, post_service: PostService
     ):
         summaries = self._summaries(5)
-        get_all = mocker.patch.object(
+        get_all = patch_object(
             PostRepository, "get_all_posts", return_value=list(summaries)
         )
-        mocker.patch("app.services.post_service.POSTS_PAGE_SIZE", 2)
+        patch_target("app.services.post_service.POSTS_PAGE_SIZE", 2)
         first = post_service.get_posts()
 
         # The last post of the first page is deleted before the next request.

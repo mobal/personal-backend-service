@@ -29,14 +29,10 @@ dependencies = [
 dev = [
     "bandit>=1.9.3",
     "boto3-stubs>=1.42.48",
+    "coverage>=7.17.3",
     "faker>=37.3.0",
     "httpx2>=2.2.0",
-    "httpx2-pytest>=1.0.1",
     "moto>=5.1.21",
-    "pytest>=9.0.2",
-    "pytest-cov>=7.1.0",
-    "pytest-env>=1.2.0",
-    "pytest-mock>=3.15.1",
     "rstest>=0.11.1",
     "ruff>=0.15.0",
     "ty>=0.0.28",
@@ -46,23 +42,7 @@ dev = [
 packages = ["app"]
 
 [tool.pytest.ini_options]
-addopts = "--cache-clear -r f"
-env = [
-    "APP_NAME=personal-backend-service",
-    "ATTACHMENTS_BUCKET_NAME=attachments",
-    "AWS_ACCESS_KEY_ID=access_key_id",
-    "AWS_DEFAULT_REGION=eu-central-1",
-    "AWS_SECRET_ACCESS_KEY=secret_access_key",
-    "DEBUG=true",
-    "JWT_SECRET_SSM_PARAM_NAME=/dev/secrets/secret",
-    "JWT_SECRET_SSM_PARAM_VALUE=9f4a2c8e1b7d0f3a6e5c9b2a4d7f0e1c3f8a9c7e2b1d0f5a6e4c8b9a2d7f0e1c",
-    "POWERTOOLS_LOG_LEVEL=DEBUG",
-    "SSH_HOST=localhost",
-    "SSH_PASSWORD_SSM_PARAM_NAME=/test/personal-backend-service/ssh/password",
-    "SSH_USERNAME=sam",
-    "SSH_ROOT_PATH=/root",
-    "STAGE=test"
-]
+addopts = "--disable-plugin-autoload --cache-clear -r f"
 norecursedirs = [
     "tests/helpers",
 ]
@@ -73,3 +53,9 @@ pythonpath = [
 testpaths = [
     "tests"
 ]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+parallel = true
+patch = ["fork", "_exit"]

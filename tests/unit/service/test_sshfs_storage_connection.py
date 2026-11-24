@@ -12,7 +12,6 @@ from pathlib import Path
 
 import asyncssh
 import pytest
-from pytest_mock import MockerFixture
 from sshfs import SSHFileSystem
 
 from app.services.sshfs_storage_service import SSHFSStorageService
@@ -44,7 +43,7 @@ class _PasswordServer(asyncssh.SSHServer):
 
 
 @pytest.fixture
-def sftp_server(tmp_path: Path, mocker: MockerFixture) -> Iterator[SFTPServer]:
+def sftp_server(tmp_path: Path, patch_target) -> Iterator[SFTPServer]:
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     loop = asyncio.new_event_loop()
     started = threading.Event()
@@ -74,7 +73,7 @@ def sftp_server(tmp_path: Path, mocker: MockerFixture) -> Iterator[SFTPServer]:
     assert started.wait(timeout=10)
 
     # The service connects to the default SSH port; point it at the test server.
-    mocker.patch(
+    patch_target(
         "app.services.sshfs_storage_service.SSHFileSystem",
         side_effect=lambda host, **kwargs: SSHFileSystem(host, port=port, **kwargs),
     )

@@ -2,7 +2,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from asyncssh import Error as SSHError
-from pytest_mock import MockerFixture
 
 from app.services.sshfs_storage_service import SSHFSStorageService
 
@@ -13,8 +12,8 @@ class TestSSHFSStorageService:
         return MagicMock()
 
     @pytest.fixture
-    def mock_sshfs(self, mocker: MockerFixture):
-        return mocker.patch("app.services.sshfs_storage_service.SSHFileSystem")
+    def mock_sshfs(self, patch_target):
+        return patch_target("app.services.sshfs_storage_service.SSHFileSystem")
 
     def test_successfully_download(
         self,
