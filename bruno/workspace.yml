@@ -1,0 +1,8 @@
+opencollection: 1.0.0
+info:
+  name: Personal Backend Service
+  type: workspace
+
+collections:
+  - name: personal-backend-service e2e
+    path: collections/personal-backend-service

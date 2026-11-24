@@ -385,7 +385,7 @@ Docker end-to-end (`bruno` job):
 - Builds the app image and the AWS Emulator image (DynamoDB, SSM, S3) and starts
   both; the app seeds the emulator with `scripts/init_emulator.py` on start
 - Gates on the app's healthcheck and runs the Bruno
-  collection in `collections/` with the Bruno CLI, inside the emulator's network namespace (`/health`, post CRUD, archive, auth failures,
+  collection in `bruno/collections/personal-backend-service/` with the Bruno CLI, inside the emulator's network namespace (`/health`, post CRUD, archive, auth failures,
   attachments)
 
 ---
@@ -446,7 +446,7 @@ curl localhost:8080/health
 # namespace (presigned URLs point at 127.0.0.1:9297) and skip the self-signed
 # certificate check
 docker run --rm --network "container:$(docker compose ps -q emulator)" \
-  -v "$PWD/collections:/bruno:ro" usebruno/cli:4.3.0 run --env e2e -r \
+  -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" usebruno/cli:4.3.0 run --env e2e -r \
   --env-var baseUrl=http://localhost:8080 --insecure
 
 docker compose down -v
@@ -484,17 +484,20 @@ Notes:
 
 ### API tests with Bruno
 
-`collections/` is a [Bruno](https://www.usebruno.com/) collection in OpenCollection YAML. It
-covers 29 requests (59 tests): `/health`, post CRUD, list, archive, RSS, auth failures and
-attachments. Open the folder in the Bruno app, or run it with the CLI as shown above.
+Open `bruno/` as a workspace in Bruno, or run `make e2e` from the repository root.
+The collection covers health, post CRUD, archive, RSS, authentication, and attachments.
+It follows [Bruno’s workspace layout](https://docs.usebruno.com/get-started/bruno-basics/create-a-workspace).
 
-```
-collections/
-├── opencollection.yml       # collection config, docs and the pre-request script that mints JWTs
-├── environments/e2e.yml     # baseUrl, jwtSecret, jwtAudience, jwtSubject
-├── health/                  # one folder per area; folder.yml sets the run order (seq)
-├── posts/
-└── attachments/
+```text
+bruno/
+├── workspace.yml
+└── collections/
+    └── personal-backend-service/
+        ├── opencollection.yml
+        ├── environments/e2e.yml
+        ├── health/
+        ├── posts/
+        └── attachments/
 ```
 
 - Requests share state (`postId`, `attachmentId`, ...) through runtime variables, so run a
@@ -506,14 +509,6 @@ collections/
   the next request downloads the presigned URL.
 - The Docker image is pinned (`usebruno/cli:4.3.0`). Bump it deliberately, and re-run the
   collection when you do.
-
-Following Bruno's [Git strategies](https://docs.usebruno.com/git-integration/git-strategies)
-guide, this is a collection-level setup: the collection lives in the repository of the one
-service it tests and is versioned with it, so there is no separate workspace or collection
-repository to keep in sync. It sits in `collections/`, the folder the guide's workspace layout
-uses (`collections/<name>/` next to a `workspace.yml`), but here the folder itself is the
-collection. The guide does not describe moving a standalone collection into a workspace, so
-check it before relying on that.
 
 ---
 
@@ -589,7 +584,7 @@ tests/
 terraform/*.tf              # Infra: API Gateway, Lambda, DynamoDB, S3, IAM
 
 .github/workflows/ci.yml    # CI: Bandit, Ruff, rstest, SonarQube, Bruno e2e
-collections/                # Bruno e2e collection (OpenCollection YAML)
+bruno/                      # Bruno workspace and e2e collection
 scripts/                    # emulator seeding, Lambda build/packaging
 ```
 

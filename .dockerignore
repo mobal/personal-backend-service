@@ -10,7 +10,7 @@ coverage.xml
 dist
 docs
 plans
-collections
+bruno
 docker
 infrastructure
 docker-compose.yml
