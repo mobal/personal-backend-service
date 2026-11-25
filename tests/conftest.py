@@ -1,5 +1,6 @@
 import base64
 import os
+import secrets
 import uuid
 from contextlib import ExitStack
 from datetime import UTC, datetime
@@ -26,7 +27,6 @@ os.environ.update(
         "AWS_SECRET_ACCESS_KEY": "secret_access_key",
         "DEBUG": "true",
         "JWT_SECRET_SSM_PARAM_NAME": "/dev/secrets/secret",
-        "JWT_SECRET_SSM_PARAM_VALUE": "9f4a2c8e1b7d0f3a6e5c9b2a4d7f0e1c3f8a9c7e2b1d0f5a6e4c8b9a2d7f0e1c",
         "POWERTOOLS_LOG_LEVEL": "DEBUG",
         "SSH_HOST": "localhost",
         "SSH_PASSWORD_SSM_PARAM_NAME": "/test/personal-backend-service/ssh/password",
@@ -65,7 +65,7 @@ def faker():
 
 
 @pytest.fixture(autouse=True)
-def setup(monkeypatch):
+def setup(monkeypatch, jwt_secret_ssm_param_value: str):
     with mock_aws():
         monkeypatch.setenv(
             "JWT_SECRET_SSM_PARAM_NAME", os.getenv("JWT_SECRET_SSM_PARAM_NAME")
@@ -78,7 +78,7 @@ def setup(monkeypatch):
         )
         ssm_client.put_parameter(
             Name=os.getenv("JWT_SECRET_SSM_PARAM_NAME"),
-            Value=os.getenv("JWT_SECRET_SSM_PARAM_VALUE"),
+            Value=jwt_secret_ssm_param_value,
             Type="SecureString",
         )
         ssm_client.put_parameter(
@@ -203,9 +203,9 @@ def initialize_posts_table(
             batch.put_item(Item=post.model_dump())
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def jwt_secret_ssm_param_value() -> str:
-    return os.getenv("JWT_SECRET_SSM_PARAM_VALUE")
+    return secrets.token_hex(32)
 
 
 @pytest.fixture

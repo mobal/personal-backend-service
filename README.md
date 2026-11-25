@@ -503,7 +503,7 @@ bruno/
 - Requests share state (`postId`, `attachmentId`, ...) through runtime variables, so run a
   whole folder, or the whole collection with `-r`, in order.
 - The service never issues tokens: the collection-level script signs HS256 JWTs with
-  `jwtSecret` (the e2e sample from `.env.example`). Override `baseUrl` with
+  `jwtSecret` (the e2e fixture shared with the emulator seed). Override `baseUrl` with
   `--env-var baseUrl=...` to test a deployed API Gateway URL.
 - "Get attachment download — redirect" turns redirect following off to assert the 302;
   the next request downloads the presigned URL.
