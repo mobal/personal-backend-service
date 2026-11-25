@@ -25,19 +25,19 @@ jobs:
     continue-on-error: false
     steps:
 
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@v7.0.1
       with:
         fetch-depth: 0
 
     - name: Set up Python
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@v7.1.0
       with:
         python-version-file: ".python-version"
 
     - name: Install uv
-      uses: astral-sh/setup-uv@v10.0.1
+      uses: astral-sh/setup-uv@v10.4.0
       with:
-        version: 0.12.19
+        version: 0.13.10
         cache-dependency-glob: "uv.lock"
         enable-cache: true
 
@@ -65,13 +65,13 @@ jobs:
       run: make build
 
     - name: Upload coverage reports
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v7.1.1
       if: success()
       env:
         CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
     - name: SonarQube Scan
-      uses: SonarSource/sonarqube-scan-action@v6
+      uses: SonarSource/sonarqube-scan-action@v8.5.1
       with:
         args: >
           -Dsonar.language=python
@@ -93,7 +93,7 @@ jobs:
     needs: build-and-test
     steps:
 
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@v7.0.1
 
     - name: Start AWS Emulator and the application
       # builds both images; the app seeds the emulator on start
@@ -111,7 +111,7 @@ jobs:
       run: |
         docker run --rm --network "container:$(docker compose ps -q emulator)" \
           -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" \
-          usebruno/cli:4.3.0 run --env e2e -r \
+          usebruno/cli:4.4.0 run --env e2e -r \
           --env-var baseUrl=http://localhost:8080 \
           --insecure
 
@@ -123,18 +123,18 @@ jobs:
     name: Validate infrastructure
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Set up OpenTofu
-        uses: opentofu/setup-opentofu@v2
+        uses: opentofu/setup-opentofu@v2.0.2
         with:
-          tofu_version: 1.12.6
+          tofu_version: 1.13.10
           tofu_wrapper: false
 
       - name: Set up TFLint
-        uses: terraform-linters/setup-tflint@v6
+        uses: terraform-linters/setup-tflint@v6.3.2
         with:
-          tflint_version: v0.64.0
+          tflint_version: v0.66.0
 
       - name: Check formatting
         run: tofu fmt -check -recursive infrastructure/

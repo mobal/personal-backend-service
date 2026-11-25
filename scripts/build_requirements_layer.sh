@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 # The Lambda base image ships the exact interpreter the function runs on.
 BUILDER_IMAGE="public.ecr.aws/lambda/python:3.15.2026.11.11.16"
-UV_VERSION="0.12.19"
+UV_VERSION="0.13.10"
 
 mkdir -p "$DIST"
 rm -f "$DIST/requirements.zip"

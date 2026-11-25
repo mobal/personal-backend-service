@@ -2,7 +2,7 @@
 
 SRC         := app/ tests/
 TESTS       ?= tests
-BRUNO_IMAGE := usebruno/cli:4.3.0
+BRUNO_IMAGE := usebruno/cli:4.4.0
 
 .PHONY: help install \
 	format format-check lint fix ty bandit tflint check \

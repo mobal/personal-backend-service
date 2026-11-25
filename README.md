@@ -352,7 +352,7 @@ Production (`stage = "prod"` or `"production"`) enables DynamoDB deletion protec
 
 Lambda logs use CloudWatch Logs' default encryption at rest and are retained for `log_retention_days` (7 days by default). Custom KMS keys, API Gateway access-log ingestion, alarms, and custom metrics are omitted to keep recurring costs low. API Gateway access logging can be enabled later if operational needs justify the ingestion and retention costs.
 
-The Lambda artifacts are built inside the versioned `public.ecr.aws/lambda/python:3.15.2026.11.11.16` base image, the same interpreter the function runs on (AWS has not published a SAM build image for Python 3.15 yet). The image has no `zip` binary, so `scripts/zip_directory.py` assembles the archives. Build scripts install pinned uv `0.12.19`; the locked runtime layer includes boto3 and aws-lambda-powertools, while tests and typing tools remain development-only. `make build` checks ZIP size and required imports, then imports `app.api_handler` from the exact assembled API ZIP and dependency layer using Python 3.15.
+The Lambda artifacts are built inside the versioned `public.ecr.aws/lambda/python:3.15.2026.11.11.16` base image, the same interpreter the function runs on (AWS has not published a SAM build image for Python 3.15 yet). The image has no `zip` binary, so `scripts/zip_directory.py` assembles the archives. Build scripts install pinned uv `0.13.10`; the locked runtime layer includes boto3 and aws-lambda-powertools, while tests and typing tools remain development-only. `make build` checks ZIP size and required imports, then imports `app.api_handler` from the exact assembled API ZIP and dependency layer using Python 3.15.
 
 ---
 
@@ -446,7 +446,7 @@ curl localhost:8080/health
 # namespace (presigned URLs point at 127.0.0.1:9297) and skip the self-signed
 # certificate check
 docker run --rm --network "container:$(docker compose ps -q emulator)" \
-  -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" usebruno/cli:4.3.0 run --env e2e -r \
+  -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" usebruno/cli:4.4.0 run --env e2e -r \
   --env-var baseUrl=http://localhost:8080 --insecure
 
 docker compose down -v
@@ -507,7 +507,7 @@ bruno/
   `--env-var baseUrl=...` to test a deployed API Gateway URL.
 - "Get attachment download — redirect" turns redirect following off to assert the 302;
   the next request downloads the presigned URL.
-- The Docker image is pinned (`usebruno/cli:4.3.0`). Bump it deliberately, and re-run the
+- The Docker image is pinned (`usebruno/cli:4.4.0`). Bump it deliberately, and re-run the
   collection when you do.
 
 ---

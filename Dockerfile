@@ -9,7 +9,7 @@ RUN apk add --no-cache gcc musl-dev libffi-dev curl
 
 COPY pyproject.toml uv.lock ./
 
-RUN pip install --no-cache-dir uv==0.12.19 \
+RUN pip install --no-cache-dir uv==0.13.10 \
     && uv sync --frozen --no-dev --no-install-project
 
 COPY . .

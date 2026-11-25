@@ -10,7 +10,7 @@
 #   - presigned S3 URLs point at https://127.0.0.1:9297, so the Bruno CLI has to run
 #     in the same namespace and skip certificate checks (see bruno/):
 #       docker run --rm --network container:$(docker compose ps -q emulator) \
-#         -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" usebruno/cli:4.3.0 run --env e2e -r \
+#         -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" usebruno/cli:4.4.0 run --env e2e -r \
 #         --env-var baseUrl=http://localhost:8080 --insecure
 #   - the CA is generated on every start into the shared `emulator-home` volume
 #   - state lives in memory and is gone when the emulator stops
