@@ -317,10 +317,13 @@ def test_unavailable_keys_fail_closed(valid_request, jwt_bearer, monkeypatch, fa
             raise URLError("unavailable")
         return io.BytesIO(b"invalid JSON")
 
-    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_jwks)
-    with pytest.raises(HTTPException) as error:
-        jwt_bearer(valid_request)
-    assert error.value.status_code == 403
+    fetch = Mock(side_effect=open_jwks)
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", fetch)
+    for _ in range(2):
+        with pytest.raises(HTTPException) as error:
+            jwt_bearer(valid_request)
+        assert error.value.status_code == 403
+    assert fetch.call_count == 1
 
 
 def test_key_rotation_respects_refresh_cooldown(

@@ -1,4 +1,6 @@
+import time
 from functools import lru_cache
+from typing import Any
 
 import jwt
 from aws_lambda_powertools import Logger
@@ -7,7 +9,7 @@ from fastapi.security.http import (
     HTTPAuthorizationCredentials,
 )
 from fastapi.security.utils import get_authorization_scheme_param
-from jwt import PyJWKClient, PyJWTError
+from jwt import PyJWKClient, PyJWKClientError, PyJWTError
 
 from app.models.auth import CognitoAccessToken
 from app.settings import Settings
@@ -57,9 +59,21 @@ class HTTPBearer:
         return HTTPAuthorizationCredentials(scheme=scheme, credentials=credentials)
 
 
+class _BoundedJWKClient(PyJWKClient):
+    _retry_after: float = 0
+
+    def fetch_data(self) -> Any:
+        # PyJWKClient serializes key resolution but only cools down successful fetches.
+        now = time.monotonic()
+        if now < self._retry_after:
+            raise PyJWKClientError("JWKS refresh is cooling down")
+        self._retry_after = now + self.cooldown_duration
+        return super().fetch_data()
+
+
 @lru_cache(maxsize=4)
 def get_jwks_client(url: str) -> PyJWKClient:
-    return PyJWKClient(url, timeout=3, lifespan=300, cooldown_duration=30)
+    return _BoundedJWKClient(url, timeout=3, lifespan=300, cooldown_duration=30)
 
 
 class JWTBearer:
