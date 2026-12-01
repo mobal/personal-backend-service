@@ -248,14 +248,14 @@ class TestPostsApi:
     def test_authenticated_read_returns_an_unpublished_post(
         self,
         publication_state: str,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         make_unpublished,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
         make_unpublished(posts[0].id, publication_state)
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.get(
             f"{BASE_URL}/{posts[0].id}",
@@ -281,7 +281,7 @@ class TestPostsApi:
 
     def test_authenticated_read_still_hides_a_deleted_post(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         posts_table,
         test_client: TestClient,
@@ -292,7 +292,7 @@ class TestPostsApi:
             UpdateExpression="SET deleted_at = :deleted_at",
             ExpressionAttributeValues={":deleted_at": datetime.now(UTC).isoformat()},
         )
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.get(
             f"{BASE_URL}/{posts[0].id}",
@@ -317,11 +317,11 @@ class TestPostsApi:
     def test_a_created_draft_can_be_read_from_its_location_header(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         headers = {"Authorization": f"Bearer {jwt_token}"}
         created = test_client.post(
             BASE_URL,
@@ -336,11 +336,11 @@ class TestPostsApi:
 
     def test_fail_to_delete_post_due_to_not_found(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.delete(
             f"{BASE_URL}/{str(uuid.uuid4())}",
@@ -367,12 +367,12 @@ class TestPostsApi:
 
     def test_successfully_delete_post(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.delete(
             f"{BASE_URL}/{posts[0].id}",
@@ -383,7 +383,7 @@ class TestPostsApi:
 
     def test_delete_post_cleans_up_its_attachments_and_published_file(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         patch_object,
         post_with_attachment: Post,
         test_client: TestClient,
@@ -391,7 +391,7 @@ class TestPostsApi:
     ):
         delete_attachments = patch_object(AttachmentService, "delete_attachments")
         remove_published = patch_object(PublisherService, "remove_published")
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.delete(
             f"{BASE_URL}/{post_with_attachment.id}",
@@ -405,7 +405,7 @@ class TestPostsApi:
 
     def test_delete_post_succeeds_when_the_cleanup_fails(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         patch_object,
         post_with_attachment: Post,
         test_client: TestClient,
@@ -414,7 +414,7 @@ class TestPostsApi:
         patch_object(
             S3StorageService, "delete_object", side_effect=RuntimeError("s3 down")
         )
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.delete(
             f"{BASE_URL}/{post_with_attachment.id}",
@@ -429,14 +429,14 @@ class TestPostsApi:
 
     def test_delete_post_does_not_clean_up_a_post_that_was_not_found(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         patch_object,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
         delete_attachments = patch_object(AttachmentService, "delete_attachments")
         remove_published = patch_object(PublisherService, "remove_published")
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.delete(
             f"{BASE_URL}/{uuid.uuid4()}",
@@ -449,11 +449,11 @@ class TestPostsApi:
 
     def test_fail_to_create_post_due_to_bad_request(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             BASE_URL, headers={"Authorization": f"Bearer {jwt_token}"}, json={}
@@ -487,11 +487,11 @@ class TestPostsApi:
     def test_successfully_create_post(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             BASE_URL,
@@ -505,11 +505,11 @@ class TestPostsApi:
     def test_successfully_create_draft_without_published_at(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         payload = create_post.model_dump(by_alias=True)
         payload.pop("publishedAt")
 
@@ -524,12 +524,12 @@ class TestPostsApi:
 
     def test_fail_to_create_post_due_to_already_exists_by_title(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             BASE_URL,
@@ -542,11 +542,11 @@ class TestPostsApi:
     def test_fail_to_create_post_due_to_colliding_post_path(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         headers = {"Authorization": f"Bearer {jwt_token}"}
         payload = create_post.model_dump(by_alias=True)
 
@@ -563,11 +563,11 @@ class TestPostsApi:
     def test_fail_to_create_post_with_title_that_has_no_slug(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             BASE_URL,
@@ -580,11 +580,11 @@ class TestPostsApi:
     def test_fail_to_create_post_with_oversized_title(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             BASE_URL,
@@ -598,12 +598,12 @@ class TestPostsApi:
 
     def test_renaming_a_published_post_keeps_its_permalink(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         before = test_client.get(f"{BASE_URL}/{posts[0].id}").json()
 
         renamed = test_client.put(
@@ -624,7 +624,7 @@ class TestPostsApi:
 
     def test_fail_to_update_title_due_to_colliding_post_path(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         make_unpublished,
         posts: list[Post],
         posts_table,
@@ -634,7 +634,7 @@ class TestPostsApi:
         # Published posts keep their path when renamed, so only drafts collide.
         make_unpublished(posts[0].id, "draft")
         make_unpublished(posts[1].id, "draft")
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         headers = {"Authorization": f"Bearer {jwt_token}"}
         renamed = test_client.put(
             f"{BASE_URL}/{posts[0].id}", headers=headers, json={"title": "Hello World"}
@@ -654,11 +654,11 @@ class TestPostsApi:
     def test_fail_to_update_post_due_to_not_found(
         self,
         create_post: CreatePost,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.put(
             f"{BASE_URL}/{str(uuid.uuid4())}",
@@ -674,12 +674,12 @@ class TestPostsApi:
 
     def test_fail_to_update_post_due_to_bad_request(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.put(
             f"{BASE_URL}/{posts[0].id}",
@@ -720,12 +720,12 @@ class TestPostsApi:
 
     def test_successfully_update_post(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.put(
             f"{BASE_URL}/{posts[0].id}",
@@ -737,12 +737,12 @@ class TestPostsApi:
 
     def test_successfully_unpublish_post(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.put(
             f"{BASE_URL}/{posts[0].id}",
@@ -759,12 +759,12 @@ class TestPostsApi:
     def test_successfully_publish_post(
         self,
         patch_object,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         publish = patch_object(PublisherService, "publish")
 
         response = test_client.post(
@@ -777,12 +777,12 @@ class TestPostsApi:
 
     def test_fail_to_update_post_due_to_empty_body(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.put(
             f"{BASE_URL}/{posts[0].id}",
@@ -796,12 +796,12 @@ class TestPostsApi:
     def test_fail_to_update_post_due_to_null_required_field(
         self,
         field: str,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.put(
             f"{BASE_URL}/{posts[0].id}",
@@ -819,16 +819,10 @@ class TestPostsApi:
         self,
         posts: list[Post],
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
     ):
-        import jwt
-
-        expired_token = jwt.encode(
-            {"sub": user_dict.get("email"), "exp": 0},
-            jwt_secret_ssm_param_value,
-            algorithm="HS256",
-        )
+        expired_token, _ = generate_jwt_token(signing_key, user_dict, exp=-1)
 
         response = test_client.delete(
             f"{BASE_URL}/{posts[0].id}",

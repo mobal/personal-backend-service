@@ -1,4 +1,6 @@
 import base64
+import io
+import json
 import os
 import secrets
 import uuid
@@ -10,8 +12,12 @@ from unittest.mock import patch
 
 import boto3
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from faker import Faker
+from jwt.algorithms import RSAAlgorithm
 from moto import mock_aws
+
+from app.jwt_bearer import get_jwks_client
 
 if TYPE_CHECKING:
     from app.models.post import Attachment, Post
@@ -285,3 +291,23 @@ def user_dict() -> dict[str, str | None]:
         "deleted_at": None,
         "updated_at": None,
     }
+
+
+@pytest.fixture(scope="session")
+def rsa_key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def signing_key(rsa_key, monkeypatch):
+    jwk = RSAAlgorithm.to_jwk(rsa_key.public_key(), as_dict=True)
+    data = json.dumps({"keys": [dict(jwk, kid="fixture", alg="RS256")]}).encode()
+
+    def open_jwks(opener, request, timeout):
+        assert request.full_url == os.environ["COGNITO_JWKS_URL"]
+        return io.BytesIO(data)
+
+    get_jwks_client.cache_clear()
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_jwks)
+    yield rsa_key
+    get_jwks_client.cache_clear()

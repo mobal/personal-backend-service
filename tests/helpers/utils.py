@@ -7,7 +7,7 @@ from app.settings import Settings
 
 
 def generate_jwt_token(
-    jwt_secret: str, user_dict: dict[str, str | None], exp: int = 1
+    signing_key, user_dict: dict[str, str | None], exp: int = 1, *, admin: bool = True
 ) -> tuple[str, str]:
     iat = datetime.now(UTC)
     exp = iat + timedelta(hours=exp)
@@ -17,12 +17,16 @@ def generate_jwt_token(
             {
                 "exp": int(exp.timestamp()),
                 "iat": int(iat.timestamp()),
-                "aud": Settings().jwt_audience,
+                "iss": Settings().cognito_issuer,
+                "token_use": "access",
+                "client_id": Settings().cognito_client_id,
+                "cognito:groups": ["blog-admin"] if admin else [],
                 "jti": token_id,
                 "sub": user_dict["id"],
-                "user": user_dict,
             },
-            jwt_secret,
+            signing_key,
+            algorithm="RS256",
+            headers={"kid": "fixture"},
         ),
         token_id,
     )

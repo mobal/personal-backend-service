@@ -5,7 +5,7 @@ import pytest
 from boto3.dynamodb.conditions import Attr, ConditionBase
 
 from app.jwt_bearer import JWTBearer
-from app.models.auth import JWTToken
+from app.models.auth import CognitoAccessToken
 from app.repositories.post_repository import PostRepository
 from app.services.attachment_service import AttachmentService
 from app.services.post_service import PostService
@@ -30,7 +30,7 @@ def attachment_service(
 
 @pytest.fixture
 def jwt_bearer() -> JWTBearer:
-    return JWTBearer(jwt_secret=Settings().jwt_secret, audience=Settings().jwt_audience)
+    return JWTBearer(Settings())
 
 
 @pytest.fixture
@@ -39,16 +39,16 @@ def filter_expression() -> ConditionBase:
 
 
 @pytest.fixture
-def jwt_token(user_dict: dict[str, str | None]) -> JWTToken:
+def jwt_token(user_dict: dict[str, str | None]) -> CognitoAccessToken:
     now = datetime.now(UTC)
-    return JWTToken(
+    return CognitoAccessToken(
         exp=int((now + timedelta(days=365)).timestamp()),
         iat=int(now.timestamp()),
-        aud=Settings().jwt_audience,
-        iss="https://netcode.hu",
+        client_id=Settings().cognito_client_id,
+        token_use="access",
+        iss=Settings().cognito_issuer,
         jti=str(uuid.uuid4()),
         sub=user_dict["id"],
-        user=user_dict,
     )
 
 

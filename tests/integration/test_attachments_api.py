@@ -37,9 +37,9 @@ class TestAttachmentsApi:
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             f"/api/v1/posts/{posts[0].id}/attachments",
@@ -59,7 +59,7 @@ class TestAttachmentsApi:
         posts_table,
         test_client: TestClient,
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
     ):
         post = posts[0]
         if publication_state == "draft":
@@ -76,7 +76,7 @@ class TestAttachmentsApi:
                 },
             )
 
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         response = test_client.post(
             f"/api/v1/posts/{post.id}/attachments",
             headers={"Authorization": f"Bearer {jwt_token}"},
@@ -92,7 +92,7 @@ class TestAttachmentsApi:
         posts_table,
         test_client: TestClient,
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
     ):
         post = posts[0]
         posts_table.update_item(
@@ -100,7 +100,7 @@ class TestAttachmentsApi:
             UpdateExpression="SET deleted_at = :deleted_at",
             ExpressionAttributeValues={":deleted_at": datetime.now(UTC).isoformat()},
         )
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             f"/api/v1/posts/{post.id}/attachments",
@@ -115,9 +115,9 @@ class TestAttachmentsApi:
         create_attachment: CreateAttachment,
         test_client: TestClient,
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             f"/api/v1/posts/{uuid.uuid4()}/attachments",
@@ -168,7 +168,7 @@ class TestAttachmentsApi:
     )
     def test_authenticated_reads_return_the_attachments_of_an_unpublished_post(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         test_client: TestClient,
         unpublished_post_with_attachment: Post,
         user_dict: dict[str, str | None],
@@ -176,7 +176,7 @@ class TestAttachmentsApi:
         post = unpublished_post_with_attachment
         attachment_id = post.attachments[0].id
         base = f"/api/v1/posts/{post.id}/attachments"
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         headers = {"Authorization": f"Bearer {jwt_token}"}
 
         listing = test_client.get(base, headers=headers)
@@ -210,6 +210,23 @@ class TestAttachmentsApi:
 
         assert [r.status_code for r in responses] == [status.HTTP_404_NOT_FOUND] * 3
 
+    @pytest.mark.parametrize(
+        "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
+    )
+    def test_reader_cannot_access_unpublished_content(
+        self, unpublished_post_with_attachment, signing_key, user_dict, test_client
+    ):
+        post = unpublished_post_with_attachment
+        token, _ = generate_jwt_token(signing_key, user_dict, admin=False)
+        headers = {"Authorization": f"Bearer {token}"}
+        base = f"/api/v1/posts/{post.id}"
+        attachment = f"{base}/attachments/{post.attachments[0].id}"
+        for path in [base, f"{base}/attachments", attachment, f"{attachment}/download"]:
+            result = test_client.get(path, headers=headers, follow_redirects=False)
+            assert result.status_code == 404
+            assert "Location" not in result.headers
+        assert test_client.delete(base, headers=headers).status_code == 403
+
     def test_attachment_read_with_an_invalid_token_is_rejected(
         self,
         post_with_attachment: Post,
@@ -224,12 +241,12 @@ class TestAttachmentsApi:
 
     def test_fail_to_add_attachment_due_to_bad_request(
         self,
-        jwt_secret_ssm_param_value: str,
+        signing_key,
         post_with_attachment: Post,
         test_client: TestClient,
         user_dict: dict[str, str | None],
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
 
         response = test_client.post(
             f"/api/v1/posts/{post_with_attachment.id}/attachments",
@@ -253,9 +270,9 @@ class TestAttachmentsApi:
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         payload = create_attachment.model_dump(by_alias=True)
         payload["data"] = data
 
@@ -278,9 +295,9 @@ class TestAttachmentsApi:
         posts: list[Post],
         test_client: TestClient,
         user_dict: dict[str, str | None],
-        jwt_secret_ssm_param_value: str,
+        signing_key,
     ):
-        jwt_token, _ = generate_jwt_token(jwt_secret_ssm_param_value, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
         payload = create_attachment.model_dump(by_alias=True)
         payload["data"] = "not-base64-payload!"
 

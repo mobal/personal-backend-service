@@ -1,4 +1,3 @@
-import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
@@ -8,12 +7,10 @@ from fastapi import HTTPException, status
 from fastapi.requests import Request
 
 from app.jwt_bearer import JWTBearer
-from app.models.auth import JWTToken
+from app.models.auth import CognitoAccessToken
 from app.settings import Settings
 
 NOT_AUTHENTICATED = "Not authenticated"
-TEST_JWT_SECRET = "test-secret"
-TEST_JWT_AUDIENCE = "https://test-personal-backend-service"
 
 
 @pytest.fixture
@@ -23,13 +20,20 @@ def empty_request() -> Mock:
     return request
 
 
-def generate_bearer_token(jwt_token: JWTToken, jwt_secret: str) -> str:
-    return jwt.encode(jwt_token.model_dump(), jwt_secret)
+def generate_bearer_token(jwt_token: CognitoAccessToken, signing_key) -> str:
+    return jwt.encode(
+        jwt_token.model_dump(by_alias=True, exclude_none=True),
+        signing_key,
+        algorithm="RS256",
+        headers={"kid": "fixture"},
+    )
 
 
 @pytest.fixture
-def valid_request(empty_request: Mock, jwt_token: JWTToken, settings: Settings) -> Mock:
-    bearer_token = generate_bearer_token(jwt_token, settings.jwt_secret)
+def valid_request(
+    empty_request: Mock, jwt_token: CognitoAccessToken, signing_key
+) -> Mock:
+    bearer_token = generate_bearer_token(jwt_token, signing_key)
     empty_request.headers = {
         "Authorization": f"Bearer {bearer_token}",
     }
@@ -73,18 +77,22 @@ class TestJWTAuth:
         assert status.HTTP_403_FORBIDDEN == excinfo.value.status_code
         assert submitted_token not in caplog.text
 
-    @pytest.mark.parametrize("claim", ["exp", "iat", "aud", "sub", "jti"])
+    @pytest.mark.parametrize(
+        "claim", ["exp", "iat", "sub", "iss", "client_id", "token_use"]
+    )
     def test_fail_to_authorize_request_when_required_claim_is_missing(
         self,
         claim: str,
         empty_request: Mock,
         jwt_bearer: JWTBearer,
-        jwt_token: JWTToken,
-        settings: Settings,
+        jwt_token: CognitoAccessToken,
+        signing_key,
     ):
-        payload = jwt_token.model_dump()
+        payload = jwt_token.model_dump(by_alias=True, exclude_none=True)
         payload.pop(claim)
-        token = jwt.encode(payload, settings.jwt_secret)
+        token = jwt.encode(
+            payload, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+        )
         empty_request.headers = {"Authorization": f"Bearer {token}"}
 
         with pytest.raises(HTTPException) as excinfo:
@@ -99,8 +107,7 @@ class TestJWTAuth:
         empty_request.headers = {"Authorization": "Bearer asdf"}
 
         jwt_bearer = JWTBearer(
-            jwt_secret=TEST_JWT_SECRET,
-            audience=TEST_JWT_AUDIENCE,
+            Settings(),
             auto_error=False,
         )
 
@@ -123,8 +130,7 @@ class TestJWTAuth:
     ):
         empty_request.headers = {"Authorization": "Bearer "}
         jwt_bearer = JWTBearer(
-            jwt_secret=TEST_JWT_SECRET,
-            audience=TEST_JWT_AUDIENCE,
+            Settings(),
             auto_error=False,
         )
 
@@ -134,10 +140,10 @@ class TestJWTAuth:
         self,
         empty_request,
         jwt_bearer: JWTBearer,
-        jwt_token: JWTToken,
-        settings: Settings,
+        jwt_token: CognitoAccessToken,
+        signing_key,
     ):
-        bearer_token = generate_bearer_token(jwt_token, settings.jwt_secret)
+        bearer_token = generate_bearer_token(jwt_token, signing_key)
         empty_request.headers = {
             "Authorization": f"Bear {bearer_token}",
         }
@@ -152,16 +158,15 @@ class TestJWTAuth:
     def test_fail_to_authorize_request_due_to_invalid_scheme_with_auto_error_false(
         self,
         empty_request,
-        jwt_token: JWTToken,
-        settings: Settings,
+        jwt_token: CognitoAccessToken,
+        signing_key,
     ):
-        bearer_token = generate_bearer_token(jwt_token, settings.jwt_secret)
+        bearer_token = generate_bearer_token(jwt_token, signing_key)
         empty_request.headers = {
             "Authorization": f"Bear {bearer_token}",
         }
         jwt_bearer = JWTBearer(
-            jwt_secret=TEST_JWT_SECRET,
-            audience=TEST_JWT_AUDIENCE,
+            Settings(),
             auto_error=False,
         )
 
@@ -170,7 +175,7 @@ class TestJWTAuth:
     def test_fail_to_authorize_request_due_to_missing_credentials(
         self, empty_request: Mock
     ):
-        jwt_bearer = JWTBearer(jwt_secret=TEST_JWT_SECRET, audience=TEST_JWT_AUDIENCE)
+        jwt_bearer = JWTBearer(Settings())
 
         with pytest.raises(HTTPException) as excinfo:
             jwt_bearer(empty_request)
@@ -182,8 +187,7 @@ class TestJWTAuth:
         self, empty_request: Mock
     ):
         jwt_bearer = JWTBearer(
-            jwt_secret=TEST_JWT_SECRET,
-            audience=TEST_JWT_AUDIENCE,
+            Settings(),
             auto_error=False,
         )
 
@@ -192,10 +196,10 @@ class TestJWTAuth:
         assert result is None
 
     def test_fail_to_authorize_request_due_to_invalid_authentication_credentials(
-        self, jwt_bearer: JWTBearer, jwt_token: JWTToken, settings: Settings
+        self, jwt_bearer: JWTBearer, jwt_token: CognitoAccessToken, signing_key
     ):
         request = Mock()
-        bearer_token = generate_bearer_token(jwt_token, settings.jwt_secret)
+        bearer_token = generate_bearer_token(jwt_token, signing_key)
         request.headers = {
             "Authorization": f"Basic {bearer_token}",
         }
@@ -210,11 +214,11 @@ class TestJWTAuth:
         self,
         empty_request: Mock,
         jwt_bearer: JWTBearer,
-        jwt_token: JWTToken,
-        settings: Settings,
+        jwt_token: CognitoAccessToken,
+        signing_key,
     ):
         empty_request.query_params = {
-            "token": generate_bearer_token(jwt_token, settings.jwt_secret)
+            "token": generate_bearer_token(jwt_token, signing_key)
         }
 
         with pytest.raises(HTTPException) as excinfo:
@@ -227,26 +231,18 @@ class TestJWTAuth:
         self,
         empty_request: Mock,
         jwt_bearer: JWTBearer,
-        settings: Settings,
+        signing_key,
     ):
         now = datetime.now(UTC)
-        expired_token = JWTToken(
+        expired_token = CognitoAccessToken(
             exp=int((now - timedelta(days=365)).timestamp()),
             iat=int(now.timestamp()),
-            aud=TEST_JWT_AUDIENCE,
-            iss="https://netcode.hu",
-            jti=str(uuid.uuid4()),
+            iss=Settings().cognito_issuer,
+            client_id=Settings().cognito_client_id,
+            token_use="access",
             sub="test-user-id",
-            user={
-                "id": "test-user-id",
-                "email": "test@example.com",
-                "display_name": "test",
-                "created_at": now.isoformat(),
-                "deleted_at": None,
-                "updated_at": None,
-            },
         )
-        bearer_token = generate_bearer_token(expired_token, settings.jwt_secret)
+        bearer_token = generate_bearer_token(expired_token, signing_key)
         empty_request.headers = {"Authorization": f"Bearer {bearer_token}"}
 
         with pytest.raises(HTTPException) as excinfo:
@@ -258,9 +254,165 @@ class TestJWTAuth:
     def test_successfully_authorize_request(
         self,
         jwt_bearer: JWTBearer,
-        jwt_token: JWTToken,
+        jwt_token: CognitoAccessToken,
         valid_request: Request,
     ):
         result = jwt_bearer(valid_request)
 
         assert jwt_token.model_dump() == result.model_dump()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"iss": "https://other.example.test"},
+        {"client_id": "other"},
+        {"token_use": "id"},
+        {"aud": "other-api"},
+        {"cognito:groups": "blog-admin"},
+        {"iat": 4102444800},
+    ],
+)
+def test_incompatible_claims_return_forbidden(
+    jwt_token, signing_key, jwt_bearer, changes
+):
+    claims = jwt_token.model_dump(by_alias=True, exclude_none=True) | changes
+    signed = jwt.encode(
+        claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+    )
+    with pytest.raises(HTTPException) as error:
+        jwt_bearer(Mock(headers={"Authorization": f"Bearer {signed}"}))
+    assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize("algorithm", ["none", "HS256", "RS256"])
+def test_untrusted_signature_is_rejected(jwt_token, signing_key, jwt_bearer, algorithm):
+    import secrets
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    keys = {
+        "none": None,
+        "HS256": secrets.token_bytes(32),
+        "RS256": rsa.generate_private_key(65537, 2048),
+    }
+    signed = jwt.encode(
+        jwt_token.model_dump(by_alias=True, exclude_none=True),
+        keys[algorithm],
+        algorithm=algorithm,
+        headers={"kid": "fixture"},
+    )
+    with pytest.raises(HTTPException) as error:
+        jwt_bearer(Mock(headers={"Authorization": f"Bearer {signed}"}))
+    assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize("failure", ["network", "malformed"])
+def test_unavailable_keys_fail_closed(valid_request, jwt_bearer, monkeypatch, failure):
+    import io
+    from urllib.error import URLError
+
+    def open_jwks(*args, **kwargs):
+        if failure == "network":
+            raise URLError("unavailable")
+        return io.BytesIO(b"invalid JSON")
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", open_jwks)
+    with pytest.raises(HTTPException) as error:
+        jwt_bearer(valid_request)
+    assert error.value.status_code == 403
+
+
+def test_key_rotation_respects_refresh_cooldown(
+    jwt_token, signing_key, jwt_bearer, monkeypatch
+):
+    import io
+    import json
+    from unittest.mock import patch
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from jwt.algorithms import RSAAlgorithm
+
+    keys = [signing_key, rsa.generate_private_key(65537, 2048)]
+
+    def response(key, kid):
+        jwk = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+        return io.BytesIO(json.dumps({"keys": [dict(jwk, kid=kid)]}).encode())
+
+    def request(index):
+        signed = jwt.encode(
+            jwt_token.model_dump(by_alias=True, exclude_none=True),
+            keys[index],
+            algorithm="RS256",
+            headers={"kid": str(index)},
+        )
+        return Mock(headers={"Authorization": f"Bearer {signed}"})
+
+    with patch(
+        "urllib.request.OpenerDirector.open",
+        side_effect=[response(key, str(i)) for i, key in enumerate(keys)],
+    ) as fetch:
+        monkeypatch.setattr("jwt.jwks_client.time.monotonic", lambda: 100)
+        assert jwt_bearer(request(0)).sub == jwt_token.sub
+        for _ in range(3):
+            with pytest.raises(HTTPException):
+                jwt_bearer(request(1))
+        assert fetch.call_count == 1
+        monkeypatch.setattr("jwt.jwks_client.time.monotonic", lambda: 131)
+        assert jwt_bearer(request(1)).sub == jwt_token.sub
+        assert fetch.call_count == 2
+
+
+def test_concurrent_requests_keep_distinct_subjects(jwt_token, signing_key, jwt_bearer):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def validate(subject):
+        claims = jwt_token.model_dump(by_alias=True, exclude_none=True) | {
+            "sub": subject
+        }
+        signed = jwt.encode(
+            claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+        )
+        return jwt_bearer(Mock(headers={"Authorization": f"Bearer {signed}"})).sub
+
+    subjects = [str(i) for i in range(24)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert list(pool.map(validate, subjects)) == subjects
+
+
+def test_bound_resource_and_admin_scope(settings, jwt_token, signing_key):
+    from app.dependencies import require_blog_admin
+
+    settings.cognito_resource_audience = "https://api.example.test"
+    settings.cognito_required_scope = "personal-backend-service/admin"
+    verifier = JWTBearer(settings)
+    claims = jwt_token.model_dump(by_alias=True, exclude_none=True)
+    claims.update(
+        {"aud": settings.cognito_resource_audience, "cognito:groups": ["blog-admin"]}
+    )
+
+    def signed_request():
+        signed = jwt.encode(
+            claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+        )
+        return Mock(headers={"Authorization": f"Bearer {signed}"})
+
+    with pytest.raises(HTTPException) as error:
+        require_blog_admin(verifier(signed_request()), settings)
+    assert error.value.status_code == 403
+    claims["scope"] = settings.cognito_required_scope
+    assert require_blog_admin(verifier(signed_request()), settings).sub == claims["sub"]
+    del claims["aud"]
+    with pytest.raises(HTTPException):
+        verifier(signed_request())
+
+
+def test_tampered_signature_is_rejected(valid_request, jwt_bearer):
+    header, payload, signature = valid_request.headers["Authorization"].split(".")
+    first = "A" if signature[0] != "A" else "B"
+    valid_request.headers["Authorization"] = ".".join(
+        [header, payload, first + signature[1:]]
+    )
+    with pytest.raises(HTTPException) as error:
+        jwt_bearer(valid_request)
+    assert error.value.status_code == 403
