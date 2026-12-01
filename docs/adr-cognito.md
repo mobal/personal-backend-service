@@ -1,6 +1,6 @@
 # ADR — Cognito authentication for the personal backend
 
-Proposed for review. Deployment owners must confirm the admin client and its exact origin, callback and logout URLs. See the [consumer inventory](auth-consumer-inventory.md) for open registrations.
+Proposed for review. The operator confirmed there is no existing blog publishing client. Browser requirements below apply when an admin client exists. Its exact origin, callback and logout URLs remain environment inputs. See the [consumer inventory](auth-consumer-inventory.md) for open registrations.
 
 ## Identity and browser flow
 

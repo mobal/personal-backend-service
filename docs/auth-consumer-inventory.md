@@ -1,6 +1,6 @@
 # Task 00 — legacy authentication consumers
 
-Status: source inventory, pending operational reconciliation. The authoring client used against the live blog is unconfirmed. The verified blog write client is the backend's Bruno collection. Its CI configuration targets Docker. A test client alone does not establish how an administrator publishes today.
+The operator confirmed there is no blog publishing client. The private Terragrunt repository deploys the platform. Bruno is the verified automated blog write client and targets Docker in CI. Task 09 has no existing application to migrate. The public blog remains a static read-only site; the dashboard is a separate user-service consumer.
 
 ## Consumers and dependencies
 
@@ -53,7 +53,6 @@ Searched local tracked sources under ~/src for OAuth token, authorize and revoke
 
 Before closing discovery:
 
-1. Record the publishing operator's actual tool, repository or manual flow and the target environment. Confirm callback/logout origins if there is a browser admin.
-2. Reconcile each environment's client names, allowed resources and role-to-scope mappings with owners and deployed configs. Collect metadata only. Include internal service tokens, manual CLI callers, scheduled jobs and consumers outside the visible repositories.
-3. Compare sanitized gateway usage by route, grant/client where available and backend write activity over an agreed observation window. Ask owners to confirm infrequent jobs. Never collect bearer headers, token bodies, secrets or passwords.
-4. Record the deployed user-service and platform revisions, active resource audiences and remaining user-ID dependencies. Keep undocumented consumers open until independently verified before retirement.
+1. Reconcile each environment's client names, allowed resources and role-to-scope mappings with owners and deployed configs. Collect metadata only. Include internal service tokens, manual CLI callers, scheduled jobs and consumers outside the visible repositories.
+2. The two dev gateway stages currently have no access logging configured. Compare available sanitized usage and backend write activity over the agreed observation window. Ask owners to confirm infrequent jobs. Never collect bearer headers, token bodies, secrets or passwords.
+3. The operator identified the regional eu-central-1 layout as authoritative. Record the deployed user-service revision, active resource audiences and remaining user-ID dependencies. Keep undocumented consumers open until independently verified before retirement.
