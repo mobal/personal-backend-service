@@ -51,7 +51,8 @@ class Settings(BaseSettings):
                 and url.scheme == "http"
             )
             if (
-                not url.hostname
+                any(char.isspace() for char in value)
+                or not url.hostname
                 or url.username is not None
                 or url.password is not None
                 or url.fragment

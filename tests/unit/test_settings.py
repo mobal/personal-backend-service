@@ -95,3 +95,12 @@ def test_identity_endpoints_require_https_outside_local_tests(monkeypatch, endpo
         Settings()
     monkeypatch.setenv("STAGE", "test")
     Settings()
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["https://bad host/pool", " https://issuer.example.test/pool"]
+)
+def test_identity_endpoints_reject_whitespace(monkeypatch, endpoint):
+    monkeypatch.setenv("COGNITO_ISSUER", endpoint)
+    with pytest.raises(ValueError, match="Invalid Cognito"):
+        Settings()
