@@ -1,5 +1,6 @@
 from functools import cached_property
 from typing import Self
+from urllib.parse import urlsplit
 
 from aws_lambda_powertools.utilities import parameters
 from dotenv import load_dotenv
@@ -10,6 +11,12 @@ load_dotenv()
 
 
 class Settings(BaseSettings):
+    cognito_issuer: str
+    cognito_jwks_url: str
+    cognito_client_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
+    cognito_admin_group: str = Field(default="blog-admin", min_length=1)
+    cognito_resource_audience: str | None = None
+    cognito_required_scope: str | None = None
     debug: bool = False
     app_name: str
     attachments_bucket_name: str
@@ -32,6 +39,27 @@ class Settings(BaseSettings):
             and not (self.ssh_known_hosts or "").strip()
         ):
             raise ValueError("SSH_KNOWN_HOSTS is required in production")
+        return self
+
+    @model_validator(mode="after")
+    def validate_identity_endpoints(self) -> Self:
+        for value in (self.cognito_issuer, self.cognito_jwks_url):
+            url = urlsplit(value)
+            local_http = (
+                self.stage in {"local", "test", "e2e"}
+                and url.hostname in {"localhost", "127.0.0.1", "::1"}
+                and url.scheme == "http"
+            )
+            if (
+                not url.hostname
+                or url.username is not None
+                or url.password is not None
+                or url.fragment
+                or url.query
+                or (url.scheme != "https" and not local_http)
+            ):
+                raise ValueError("Invalid Cognito identity endpoint")
+            _ = url.port  # Validate the configured port during startup.
         return self
 
     @computed_field

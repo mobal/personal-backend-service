@@ -85,3 +85,13 @@ class TestSettings:
         monkeypatch.delenv("DEFAULT_TIMEZONE", raising=False)
 
         assert Settings().app_name
+
+
+@pytest.mark.parametrize("endpoint", ["COGNITO_ISSUER", "COGNITO_JWKS_URL"])
+def test_identity_endpoints_require_https_outside_local_tests(monkeypatch, endpoint):
+    monkeypatch.setenv("STAGE", "dev")
+    monkeypatch.setenv(endpoint, "http://localhost:9229/pool")
+    with pytest.raises(ValueError, match="Invalid Cognito"):
+        Settings()
+    monkeypatch.setenv("STAGE", "test")
+    Settings()
