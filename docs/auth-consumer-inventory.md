@@ -20,6 +20,17 @@ The operator confirmed there is no blog publishing client. The private Terragrun
 
 Auth-service exposes GET /oauth/authorize, GET and POST /login, POST /oauth/token and POST /oauth/revoke. Token grants include authorization code (browser S256 PKCE), password, refresh token and client credentials. Refresh consumes the legacy refresh token. The issuer defaults the audience to its own stage-qualified identity when no audience is supplied. The resource registry controls explicit resource indicators and allowed machine clients. Scope mappings come from the stage role-scopes table. Local seeds include root → tokens:revoke, users:read, users:write and posts:write → posts:write. These examples are insufficient to infer deployed entitlements. See auth-service's README, OAuth router and AuthService.
 
+The auth-service implementation at 3a1d1ed distinguishes these grants:
+
+| Grant | Subject | Scope and audience |
+|---|---|---|
+| Password | user-service record ID | Derives scopes from the user's roles. An explicit resource must be registered. |
+| Authorization code | User ID bound to the code | Carries the code's scope. Code exchange uses the default issuer audience. |
+| Refresh | Stored access-token subject | Consumes the old token record and carries its scope. The new token uses the default audience even if the original password grant targeted a resource. |
+| Client credentials | Registered service name | Checks the service secret, optional grant allowlist and service scopes. An explicit resource additionally requires that client's name in the audience allowlist. |
+
+With mapped scopes, the issuer rejects a request containing an unauthorized scope. With no requested scope it grants the allowed set. For a human with no mapped role scopes it issues no scope. The internal auth-service client separately issues a token for the stage-qualified user-service audience when fetching profiles or validating a password. The revoke route authenticates the presented bearer and revokes its token record by jti. The local seed grants users:read to the user-service client and lists it for the example blog audience. It contains no matcher client or Cognito subject mapping. These service-specific rules stay outside the personal backend.
+
 The blog does not compare post author metadata to sub. Any accepted bearer currently enables privileged handlers or private reads. Revoking a token at the issuer does not invalidate a signature already accepted offline by the blog.
 
 ## Backend endpoint inventory
