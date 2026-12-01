@@ -1,0 +1,18 @@
+info:
+  name: Deny publish to a reader
+  type: http
+  seq: 22
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/posts/{{postId}}/publish"
+  auth:
+    type: bearer
+    token: "{{readerToken}}"
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test('requires a blog administrator', () => {
+          expect(res.status).to.equal(403);
+          expect(res.body.message).to.equal('Insufficient permissions');
+        });

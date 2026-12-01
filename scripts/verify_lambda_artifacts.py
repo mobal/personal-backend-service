@@ -16,6 +16,8 @@ REQUIRED_LAYER_IMPORTS = (
     "aws_lambda_powertools/",
     "boto3/",
     "fastapi/",
+    "cryptography/",
+    "jwt/",
     "mangum/",
 )
 FORBIDDEN_ARTIFACT_PATHS = (
@@ -34,6 +36,9 @@ IMPORT_ENV = {
     "AWS_ACCESS_KEY_ID": "test",
     "AWS_SECRET_ACCESS_KEY": "test",
     "AWS_DEFAULT_REGION": "eu-central-1",
+    "COGNITO_ISSUER": "https://issuer.example.test/pool",
+    "COGNITO_JWKS_URL": "https://issuer.example.test/pool/.well-known/jwks.json",
+    "COGNITO_CLIENT_ID": "artifact-test",
     "DEBUG": "true",
     "JWT_SECRET_SSM_PARAM_NAME": "/artifact-smoke-test/jwt",
     "SSH_HOST": "localhost",
@@ -118,7 +123,15 @@ def main() -> None:
                 )
             )
             subprocess.run(
-                [sys.executable, "-c", "import app.api_handler"],
+                [
+                    sys.executable,
+                    "-c",
+                    "import app.api_handler, jwt; "
+                    "from cryptography.hazmat.primitives.asymmetric import rsa; "
+                    "key = rsa.generate_private_key(65537, 2048); "
+                    "token = jwt.encode({'sub':'smoke'}, key, algorithm='RS256'); "
+                    "assert jwt.decode(token, key.public_key(), algorithms=['RS256'])['sub'] == 'smoke'",
+                ],
                 cwd=assembled,
                 env=env,
                 check=True,

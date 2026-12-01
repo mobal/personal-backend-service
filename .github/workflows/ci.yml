@@ -105,15 +105,11 @@ jobs:
       run: docker compose exec -T emulator aws-emulator --version
 
     - name: Run Bruno collection
-      # The Bruno CLI joins the emulator's network namespace: the app is reached
-      # as localhost and presigned S3 URLs point at the emulator's 127.0.0.1:9297.
-      # --insecure because the emulator uses a self-signed certificate.
-      run: |
-        docker run --rm --network "container:$(docker compose ps -q emulator)" \
-          -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" \
-          usebruno/cli:4.4.0 run --env e2e -r \
-          --env-var baseUrl=http://localhost:8080 \
-          --insecure
+      run: ./scripts/run_bruno.sh
+
+    - name: Show container health on failure
+      if: failure()
+      run: docker compose ps --format 'table {{.Service}}\t{{.Status}}'
 
     - name: Clean up containers
       if: always()

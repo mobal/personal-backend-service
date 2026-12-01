@@ -68,10 +68,7 @@ down: ## Stop the docker compose stack and drop its volumes
 	docker compose down -v --remove-orphans
 
 e2e: up ## Run the Bruno collection against the compose stack (run `make down` after)
-	docker run --rm --network "container:$$(docker compose ps -q emulator)" \
-		-v "$(CURDIR)/bruno/collections/personal-backend-service:/bruno:ro" \
-		$(BRUNO_IMAGE) run --env e2e -r \
-		--env-var baseUrl=http://localhost:8080 --insecure
+	./scripts/run_bruno.sh
 
 ##@ Build & deploy
 

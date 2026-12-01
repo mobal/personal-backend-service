@@ -1,5 +1,5 @@
 info:
-  name: Delete post — expired token
+  name: Delete post — ID token
   type: http
   seq: 17
 
@@ -8,7 +8,7 @@ http:
   url: "{{baseUrl}}/api/v1/posts/{{postId}}"
   auth:
     type: bearer
-    token: "{{expiredToken}}"
+    token: "{{adminIdToken}}"
 
 runtime:
   scripts:
@@ -17,7 +17,7 @@ runtime:
         test('responds with 403', () => {
           expect(res.status).to.equal(403);
         });
-        test('rejects the expired token as unauthenticated', () => {
+        test('rejects the ID token as unauthenticated', () => {
           expect(res.body.message).to.equal('Not authenticated');
         });
 
@@ -28,4 +28,4 @@ settings:
   maxRedirects: 5
   forwardAuthorizationHeader: true
 
-docs: A correctly signed token whose `exp` is in the past must be rejected as unauthenticated. The collection-level pre-request script mints it into `expiredToken`.
+docs: The API only accepts access tokens. The runner supplies a genuine emulator-issued admin ID token.
