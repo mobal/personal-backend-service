@@ -23,6 +23,10 @@ resource "aws_lambda_function" "fastapi" {
       BLOG_DESCRIPTION            = var.blog_description
       BLOG_TITLE                  = var.blog_title
       BLOG_URL                    = var.blog_url
+      COGNITO_ISSUER              = local.cognito_issuer
+      COGNITO_JWKS_URL            = "${local.cognito_issuer}/.well-known/jwks.json"
+      COGNITO_CLIENT_ID           = aws_cognito_user_pool_client.admin.id
+      COGNITO_ADMIN_GROUP         = aws_cognito_user_group.admin.name
       DEBUG                       = var.debug
       JWT_SECRET_SSM_PARAM_NAME   = var.jwt_secret_ssm_param_name
       POWERTOOLS_LOG_LEVEL        = var.powertools_log_level
