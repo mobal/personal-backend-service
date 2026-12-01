@@ -22,7 +22,7 @@ limitations under the License.
 
 ## Overview
 
-A production-grade personal blog backend. Posts are stored in **DynamoDB**, rendered from Markdown to HTML, and served via a **FastAPI** application running on **AWS Lambda** through **Mangum**. Attachments are stored in a private **S3** bucket and downloaded through stable API links that redirect to signed S3 URLs. Auth is handled via **JWT** (HS256).
+A production-grade personal blog backend. Posts are stored in **DynamoDB**, rendered from Markdown to HTML, and served via a **FastAPI** application running on **AWS Lambda** through **Mangum**. Attachments are stored in a private **S3** bucket and downloaded through stable API links that redirect to signed S3 URLs. FastAPI validates Cognito RS256 access tokens using the pool’s cached JWKS.
 
 ---
 
@@ -35,7 +35,7 @@ A production-grade personal blog backend. Posts are stored in **DynamoDB**, rend
 | API Adapter | Mangum (AWS Lambda + API Gateway V2) |
 | Database | DynamoDB (single table, 3 GSIs) |
 | Object Storage | S3 (private attachments, stable API download links) |
-| Auth | JWT (HS256, Authorization bearer header) |
+| Auth | Cognito access token (RS256 bearer), blog-admin group for writes and private reads |
 | Markdown | python-markdown |
 | Date/Time | Python stdlib `datetime` |
 | Validation | Pydantic v2 (camelCase alias) |
@@ -91,12 +91,12 @@ blog (`{BLOG_URL}/{postPath}`); without it they link to this API.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/posts` | JWT | Create a new post |
+| POST | `/posts` | Blog admin | Create a new post |
 | GET | `/posts` | No | List published posts (paginated) |
-| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (a valid JWT also returns drafts and scheduled posts) |
-| PUT | `/posts/{uuid}` | JWT | Update post |
-| POST | `/posts/{uuid}/publish` | JWT | Write post Markdown to the remote blog server |
-| DELETE | `/posts/{uuid}` | JWT | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
+| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (an admin token also returns drafts and scheduled posts) |
+| PUT | `/posts/{uuid}` | Blog admin | Update post |
+| POST | `/posts/{uuid}/publish` | Blog admin | Write post Markdown to the remote blog server |
+| DELETE | `/posts/{uuid}` | Blog admin | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
 | GET | `/posts/archive` | No | Archive grouped by year-month |
 | GET | `/posts/{year}/{month}/{day}/{slug}` | No | Get post by date path + slug |
 
@@ -147,7 +147,7 @@ Nested under posts: `/posts/{postUuid}/attachments`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `` | JWT | Add attachment (base64) |
+| POST | `` | Blog admin | Add attachment (base64) |
 | GET | `` | No | List attachments |
 | GET | `/{attachmentUuid}` | No | Get attachment metadata |
 | GET | `/{attachmentUuid}/download` | No | Redirect to a fresh signed S3 URL |
@@ -242,7 +242,7 @@ endpoint for due posts if automatic publication is required.
 | `GET /posts` | Includes non-deleted posts whose `publishedAt` is in the past, newest first across pages, up to 100 per page (follow `exclusiveStartKey` for more) |
 | `GET /posts/archive` | Groups non-deleted posts whose `publishedAt` is in the past |
 | Date/slug reads | Return only non-deleted posts whose `publishedAt` is in the past |
-| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With a valid JWT: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
+| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With an admin token: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
 | Remote publication | Writes raw Markdown through the authenticated publish endpoint |
 
 The API treats a post as public only when its publication timestamp is due.
@@ -315,7 +315,10 @@ Configuration values sourced from env vars. AWS credentials are not application 
 | `BLOG_URL` | `https://blog.example.com` (optional: base URL the feed links to) |
 | `BLOG_TITLE` / `BLOG_DESCRIPTION` | Feed title and description (optional, default `Personal Backend Service` / `Published articles`) |
 | `DEBUG` | true/false |
-| `JWT_SECRET_SSM_PARAM_NAME` | /dev/secrets/jwt |
+| `COGNITO_ISSUER` / `COGNITO_JWKS_URL` | Trusted issuer and JWKS URL from the environment’s pool |
+| `COGNITO_CLIENT_ID` / `COGNITO_ADMIN_GROUP` | Public admin client ID and required group (default `blog-admin`) |
+| `COGNITO_REQUIRED_SCOPE` / `COGNITO_RESOURCE_AUDIENCE` | Optional additional scope and resource binding |
+| `JWT_SECRET_SSM_PARAM_NAME` | Legacy configuration retained for rollback pending verified cutover |
 | `SSH_HOST` / `SSH_USERNAME` / `SSH_ROOT_PATH` | SFTP publish target |
 | `SSH_KNOWN_HOSTS` | `blog.example.com ssh-ed25519 AAAA...` (required for production) |
 | `SSH_PASSWORD_SSM_PARAM_NAME` | `/dev/personal-backend-service/ssh/password` |
@@ -396,7 +399,7 @@ Docker end-to-end (`bruno` job):
 # Install dependencies
 uv sync
 
-# Run locally (hot-reload)
+# Run locally with the Cognito settings configured (hot-reload)
 uv run uvicorn app.api_handler:app --reload --port 8080
 
 # Run tests with rstest (parallel by default)
@@ -426,7 +429,7 @@ uv run bandit --severity-level high --confidence-level high -r app/
 
 ### Running locally with AWS Emulator
 
-The app needs DynamoDB, S3 and SSM, which [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/)
+The app uses Cognito, DynamoDB, S3 and SSM, which [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/)
 (CC0, runs in Docker) provides. AWS publishes no prebuilt image, so compose builds
 `docker/aws-emulator/Dockerfile` (the documented recipe, installing `LTS/latest`, which AWS
 updates daily and offers no versioned URL for; rebuild with `--no-cache` to pick up a
@@ -442,12 +445,8 @@ endpoint as `https://127.0.0.1:9297`:
 docker compose up -d --build --wait app
 curl localhost:8080/health
 
-# Bruno collection (see "API tests with Bruno" below): the CLI must share the
-# namespace (presigned URLs point at 127.0.0.1:9297) and skip the self-signed
-# certificate check
-docker run --rm --network "container:$(docker compose ps -q emulator)" \
-  -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" usebruno/cli:4.4.0 run --env e2e -r \
-  --env-var baseUrl=http://localhost:8080 --insecure
+# Run the ordered scenarios against the local stack.
+./scripts/run_bruno.sh
 
 docker compose down -v
 ```
@@ -455,7 +454,7 @@ docker compose down -v
 The app is published through the `emulator` service (`http://localhost:8080`; from other
 containers `http://emulator:8080`).
 
-To run the app on the host instead (for example with `--reload`), start only the emulator
+To run the app on the host instead (for example with `--reload`), start AWS Emulator
 and seed it by hand:
 
 ```bash
@@ -472,15 +471,15 @@ export SSH_HOST=localhost SSH_USERNAME=ci SSH_ROOT_PATH=/root
 export SSH_PASSWORD_SSM_PARAM_NAME=/e2e/personal-backend-service/ssh/password
 
 uv run python -m scripts.init_emulator   # table, bucket and SSM parameters
-uv run uvicorn app.api_handler:app --reload --port 8080
+cognito_config="$(mktemp)"
+uv run python -m scripts.cognito_emulator > "$cognito_config"
+SSL_CERT_FILE="$AWS_CA_BUNDLE" uv run uvicorn app.api_handler:app --env-file "$cognito_config" --reload --port 8080
 ```
 
 Notes:
 - Emulator health: `curl --cacert "$AWS_CA_BUNDLE" https://127.0.0.1:9297/__admin/health` returns `ok`.
 - After restarting the emulator, seed it again and restart the app (new CA, empty state).
-- The Bruno CLI needs `--insecure` against it, because the presigned S3 download check
-  follows an HTTPS URL with the self-signed certificate. The emulator is pinned to
-  nothing: the Dockerfile installs `LTS/latest`, so rebuild to pick up new releases.
+- The backend trusts the generated emulator CA for JWKS. Bruno uses the same CA for Cognito refresh requests and presigned S3 downloads.
 
 ### API tests with Bruno
 
@@ -502,9 +501,7 @@ bruno/
 
 - Requests share state (`postId`, `attachmentId`, ...) through runtime variables, so run a
   whole folder, or the whole collection with `-r`, in order.
-- The service never issues tokens: the collection-level script signs HS256 JWTs with
-  `jwtSecret` (the e2e fixture shared with the emulator seed). Override `baseUrl` with
-  `--env-var baseUrl=...` to test a deployed API Gateway URL.
+- The runner creates admin and reader sessions with the AWS Emulator Cognito SDK endpoint and refreshes access tokens during the collection. Bruno checks ID-token rejection. The Python suite checks expired tokens. Browser PKCE and managed login are covered by the [staging smoke-test procedure](docs/cognito-smoke-test.md).
 - "Get attachment download — redirect" turns redirect following off to assert the 302;
   the next request downloads the presigned URL.
 - The Docker image is pinned (`usebruno/cli:4.4.0`). Bump it deliberately, and re-run the
@@ -597,4 +594,4 @@ scripts/                    # emulator seeding, Lambda build/packaging
 - **Embedded attachments** - Attachments are stored as a list within the Post DynamoDB item (no separate table).
 - **Soft-delete** - `deleted_at` timestamp; deleted posts are filtered out via DynamoDB `FilterExpression`.
 - **SFTP publisher** - `PublisherService` uses `sshfs` to write `.md` files to a remote server after their `published_at` is in the past.
-- **JWT from SSM** - The JWT secret is fetched from AWS SSM Parameter Store at runtime, not stored in env.
+- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. The admin group controls mutations and private content.
