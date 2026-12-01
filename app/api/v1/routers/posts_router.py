@@ -12,7 +12,7 @@ from app.dependencies import (
     get_post_service,
     get_publisher_service,
 )
-from app.models.auth import JWTToken
+from app.models.auth import CognitoAccessToken
 from app.models.response import (
     ErrorResponse,
     Page,
@@ -82,7 +82,7 @@ POST_UUID = Path(
 def create_post(
     create_model: CreatePost,
     post_service: Annotated[PostService, Depends(get_post_service)],
-    token: Annotated[JWTToken, Depends(get_jwt_bearer)],
+    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
 ) -> Response:
     post = post_service.create_post(create_model.model_dump())
     return Response(
@@ -114,7 +114,7 @@ def delete_post(
     post_service: Annotated[PostService, Depends(get_post_service)],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
     publisher_service: Annotated[PublisherService, Depends(get_publisher_service)],
-    token: Annotated[JWTToken, Depends(get_jwt_bearer)],
+    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
 ):
     post = post_service.get_post_by_uuid(uuid)
     post_service.delete_post(uuid)
@@ -144,7 +144,7 @@ def delete_post(
 def publish_post(
     uuid: Annotated[str, POST_UUID],
     publisher_service: Annotated[PublisherService, Depends(get_publisher_service)],
-    token: Annotated[JWTToken, Depends(get_jwt_bearer)],
+    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
 ):
     publisher_service.publish(uuid)
 
@@ -251,7 +251,7 @@ def get_by_post_path(
 def get_post_by_uuid(
     uuid: Annotated[str, POST_UUID],
     post_service: Annotated[PostService, Depends(get_post_service)],
-    token: Annotated[JWTToken | None, Depends(get_optional_jwt_bearer)],
+    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
 ) -> PostResponse:
     return post_service.get_post(uuid, include_unpublished=token is not None)
 
@@ -303,6 +303,6 @@ def update_post(
     update_model: UpdatePost,
     uuid: Annotated[str, POST_UUID],
     post_service: Annotated[PostService, Depends(get_post_service)],
-    token: Annotated[JWTToken, Depends(get_jwt_bearer)],
+    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
 ):
     post_service.update_post(uuid, update_model.model_dump(exclude_unset=True))

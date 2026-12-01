@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import jwt
 from aws_lambda_powertools import Logger
 from fastapi import HTTPException, Request, status
@@ -5,9 +7,10 @@ from fastapi.security.http import (
     HTTPAuthorizationCredentials,
 )
 from fastapi.security.utils import get_authorization_scheme_param
-from jwt import DecodeError, ExpiredSignatureError
+from jwt import PyJWKClient, PyJWTError
 
-from app.models.auth import JWTToken
+from app.models.auth import CognitoAccessToken
+from app.settings import Settings
 
 logger = Logger(utc=True)
 
@@ -54,47 +57,44 @@ class HTTPBearer:
         return HTTPAuthorizationCredentials(scheme=scheme, credentials=credentials)
 
 
+@lru_cache(maxsize=4)
+def get_jwks_client(url: str) -> PyJWKClient:
+    return PyJWKClient(url, timeout=3, lifespan=300, cooldown_duration=30)
+
+
 class JWTBearer:
-    def __init__(self, jwt_secret: str, audience: str, auto_error: bool = True):
-        self._jwt_secret = jwt_secret
-        self._audience = audience
+    def __init__(self, settings: Settings, auto_error: bool = True):
+        self._settings = settings
         self._auto_error = auto_error
 
-    def __call__(self, request: Request) -> JWTToken | None:
-        credentials = HTTPBearer(self._auto_error).__call__(request)
-        if credentials:
-            if not self._validate_token(credentials.credentials):
-                if self._auto_error:
-                    logger.warning("Invalid authentication token")
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=ERROR_MESSAGE_NOT_AUTHENTICATED,
-                    )
-                else:
-                    return None
-            return self.decoded_token
-        else:
+    def __call__(self, request: Request) -> CognitoAccessToken | None:
+        credentials = HTTPBearer(self._auto_error)(request)
+        if credentials is None:
             return None
-
-    def _validate_token(self, token: str) -> bool:
         try:
-            self.decoded_token = JWTToken(
-                **jwt.decode(
-                    token,
-                    self._jwt_secret,
-                    algorithms=["HS256"],
-                    audience=self._audience,
-                    options={"require": ["exp", "iat", "aud", "sub", "jti"]},
-                )
+            token = credentials.credentials
+            header = jwt.get_unverified_header(token)
+            kid = header.get("kid")
+            if header.get("alg") != "RS256" or not isinstance(kid, str) or not kid:
+                raise ValueError("Invalid signing header")
+            key = get_jwks_client(self._settings.cognito_jwks_url).get_signing_key(kid)
+            claims = jwt.decode(
+                token,
+                key,
+                algorithms=["RS256"],
+                issuer=self._settings.cognito_issuer,
+                audience=self._settings.cognito_resource_audience,
+                options={
+                    "require": ["iss", "exp", "iat", "sub", "client_id", "token_use"]
+                },
             )
-            return True
-        except DecodeError:
-            logger.warning("Error occurred during token validation")
-        except ExpiredSignatureError:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=ERROR_MESSAGE_NOT_AUTHENTICATED,
-            )
-        except Exception:
-            logger.warning("Unexpected error during JWT validation")
-        return False
+            payload = CognitoAccessToken.model_validate(claims)
+            if payload.client_id != self._settings.cognito_client_id:
+                raise ValueError("Invalid client")
+            return payload
+        except PyJWTError, ValueError, TypeError, OverflowError:
+            if self._auto_error:
+                raise HTTPException(
+                    status_code=403, detail=ERROR_MESSAGE_NOT_AUTHENTICATED
+                ) from None
+            return None

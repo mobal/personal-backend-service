@@ -9,7 +9,7 @@ from app.dependencies import (
     get_jwt_bearer,
     get_optional_jwt_bearer,
 )
-from app.models.auth import JWTToken
+from app.models.auth import CognitoAccessToken
 from app.models.response import (
     Attachment as AttachmentResponse,
     ErrorResponse,
@@ -77,7 +77,7 @@ def add_attachment(
     create_attachment: CreateAttachment,
     post_uuid: Annotated[str, POST_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[JWTToken, Depends(get_jwt_bearer)],
+    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
 ):
     attachment = attachment_service.add_attachment(
         post_uuid,
@@ -114,7 +114,7 @@ def get_attachment_by_uuid(
     post_uuid: Annotated[str, POST_UUID],
     attachment_uuid: Annotated[str, ATTACHMENT_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[JWTToken | None, Depends(get_optional_jwt_bearer)],
+    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
 ) -> AttachmentResponse:
     return attachment_service.get_attachment_by_id(
         post_uuid, attachment_uuid, include_unpublished=token is not None
@@ -140,7 +140,7 @@ def download_attachment(
     post_uuid: Annotated[str, POST_UUID],
     attachment_uuid: Annotated[str, ATTACHMENT_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[JWTToken | None, Depends(get_optional_jwt_bearer)],
+    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
 ) -> RedirectResponse:
     return RedirectResponse(
         url=attachment_service.get_attachment_download_url(
@@ -168,7 +168,7 @@ def download_attachment(
 def get_attachments(
     post_uuid: Annotated[str, POST_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[JWTToken | None, Depends(get_optional_jwt_bearer)],
+    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
 ) -> list[AttachmentResponse]:
     return attachment_service.get_attachments(
         post_uuid, include_unpublished=token is not None

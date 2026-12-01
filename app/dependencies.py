@@ -7,7 +7,7 @@ from fastapi.security import HTTPBearer
 from fastapi.security.http import HTTPAuthorizationCredentials
 
 from app.jwt_bearer import JWTBearer
-from app.models.auth import JWTToken
+from app.models.auth import CognitoAccessToken
 from app.repositories.post_repository import PostRepository
 from app.services.attachment_service import AttachmentService
 from app.services.post_service import PostService
@@ -98,7 +98,7 @@ _bearer_security = HTTPBearer(
     auto_error=False,
     bearerFormat="JWT",
     description=(
-        "JWT (HS256) for this service, sent as `Authorization: Bearer <token>`."
+        "Cognito access token (RS256) for this service, sent as `Authorization: Bearer <token>`."
     ),
 )
 
@@ -109,11 +109,11 @@ def get_jwt_bearer(
     _security: Annotated[
         HTTPAuthorizationCredentials | None, Depends(_bearer_security)
     ] = None,
-) -> JWTToken:
+) -> CognitoAccessToken:
     """FastAPI dependency that validates JWT and returns the decoded token."""
-    bearer = JWTBearer(jwt_secret=settings.jwt_secret, audience=settings.jwt_audience)
+    bearer = JWTBearer(settings)
     token = bearer(request)
-    # JWTBearer with auto_error=True (default) always returns JWTToken or raises
+    # JWTBearer with auto_error=True (default) always returns CognitoAccessToken or raises
     assert token is not None
     return token
 
@@ -124,7 +124,7 @@ def get_optional_jwt_bearer(
     _security: Annotated[
         HTTPAuthorizationCredentials | None, Depends(_bearer_security)
     ] = None,
-) -> JWTToken | None:
+) -> CognitoAccessToken | None:
     """Return the decoded token, or None when the request carries no credentials.
 
     Public reads use this to serve more to the author. Credentials that are
