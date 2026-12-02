@@ -27,7 +27,6 @@ resource "aws_lambda_function" "fastapi" {
       COGNITO_JWKS_URL            = "${local.cognito_issuer}/.well-known/jwks.json"
       COGNITO_CLIENT_ID           = aws_cognito_user_pool_client.admin.id
       DEBUG                       = var.debug
-      JWT_SECRET_SSM_PARAM_NAME   = var.jwt_secret_ssm_param_name
       POWERTOOLS_LOG_LEVEL        = var.powertools_log_level
       POWERTOOLS_LOGGER_LOG_EVENT = var.powertools_logger_log_event
       POWERTOOLS_SERVICE_NAME     = var.powertools_service_name

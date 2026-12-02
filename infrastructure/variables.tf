@@ -40,10 +40,6 @@ variable "debug" {
   type    = bool
 }
 
-variable "jwt_secret_ssm_param_name" {
-  type = string
-}
-
 variable "lambda_hash" {
   type = string
 }

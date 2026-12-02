@@ -57,12 +57,9 @@ resource "aws_iam_policy" "lambda_policy" {
         Resource = "${aws_cloudwatch_log_group.lambda.arn}:*"
       },
       {
-        Effect = "Allow"
-        Action = "ssm:GetParameter"
-        Resource = [
-          "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.jwt_secret_ssm_param_name}",
-          "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssh_password_parameter_name}"
-        ]
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssh_password_parameter_name}"
       }
     ]
   })
