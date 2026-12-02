@@ -7,13 +7,27 @@ request:
   scripts:
     - type: before-request
       code: |-
-        const session = JSON.parse(bru.getProcessEnv('BLOG_TEST_SESSION'));
-        if (bru.getEnvVar('baseUrl') !== 'http://localhost:8080') {
-          throw new Error('Use the isolated Compose stack for this collection');
+        const baseUrl = bru.getEnvVar('baseUrl');
+        const suppliedToken = bru.getProcessEnv('BLOG_ACCESS_TOKEN');
+        if (suppliedToken) {
+          bru.setVar('accessToken', suppliedToken);
+          bru.setVar('expiredToken', bru.getProcessEnv('BLOG_EXPIRED_TOKEN') || '');
+          bru.setVar('adminIdToken', bru.getProcessEnv('BLOG_ID_TOKEN') || '');
+          bru.setVar('wrongClientToken', bru.getProcessEnv('BLOG_WRONG_CLIENT_TOKEN') || '');
+          return;
         }
-        for (const [identity, variable] of [['admin', 'accessToken'], ['reader', 'readerToken']]) {
-          if (Date.now() < Number(bru.getVar(identity + 'Expires') || 0)) continue;
-          const refresh = bru.getVar(identity + 'Refresh') || session[identity];
+
+        // A public request can run without a session. Emulator tokens stay on loopback.
+        const localTarget = baseUrl === 'http://localhost:8080' || baseUrl === 'http://127.0.0.1:8080';
+        const session = localTarget && JSON.parse(bru.getProcessEnv('BLOG_TEST_SESSION') || 'null');
+        if (!session) {
+          for (const name of ['accessToken', 'expiredToken', 'adminIdToken', 'wrongClientToken', 'refreshToken', 'accessTokenExpires']) {
+            bru.setVar(name, '');
+          }
+          return;
+        }
+        if (Date.now() >= Number(bru.getVar('accessTokenExpires') || 0)) {
+          const refresh = bru.getVar('refreshToken') || session.refreshToken;
           let result;
           try {
             const response = await bru.sendRequest({
@@ -34,14 +48,19 @@ request:
           } catch {
             throw new Error('Local Cognito refresh failed');
           }
-          bru.setVar(variable, result.AccessToken);
-          bru.setVar(identity + 'Expires', Date.now() + (result.ExpiresIn - 15) * 1000);
-          bru.setVar(identity + 'Refresh', result.RefreshToken || refresh);
+          bru.setVar("accessToken", result.AccessToken);
+          bru.setVar('accessTokenExpires', Date.now() + (result.ExpiresIn - 15) * 1000);
+          bru.setVar('refreshToken', result.RefreshToken || refresh);
         }
+        bru.setVar('wrongClientToken', session.wrongClientToken);
         bru.setVar('adminIdToken', session.adminIdToken);
+        bru.setVar('expiredToken', session.expiredToken);
 
 docs:
-  content: Run the ordered local CRUD and authorization scenarios with make e2e.
+  content: |-
+    Run the ordered local scenarios with make e2e. To run against another backend,
+    override baseUrl and supply BLOG_ACCESS_TOKEN. For token rejection scenarios,
+    supply BLOG_EXPIRED_TOKEN, BLOG_ID_TOKEN and BLOG_WRONG_CLIENT_TOKEN.
   type: text/markdown
 bundled: false
 extensions: {}

@@ -37,14 +37,14 @@ class TestSettings:
         )
 
     def test_secrets_are_not_part_of_the_serialized_settings(self, settings: Settings):
-        _ = settings.jwt_secret
+        ssh_password = settings.ssh_password
 
         serialized = settings.model_dump()
 
         assert "jwt_secret" not in serialized
         assert "ssh_password" not in serialized
         assert "aws_secret_access_key" not in serialized
-        assert settings.jwt_secret not in repr(settings)
+        assert ssh_password not in repr(settings)
 
     def test_settings_do_not_require_static_aws_credentials(
         self, monkeypatch: pytest.MonkeyPatch
@@ -104,3 +104,22 @@ def test_identity_endpoints_reject_whitespace(monkeypatch, endpoint):
     monkeypatch.setenv("COGNITO_ISSUER", endpoint)
     with pytest.raises(ValueError, match="Invalid Cognito"):
         Settings()
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["https://127.0.0.1:9297", "https://localhost:10397"]
+)
+def test_unbound_sdk_tokens_are_limited_to_the_loopback_e2e_emulator(
+    monkeypatch, endpoint
+):
+    issuer = f"{endpoint}/eu-central-1_fixture"
+    monkeypatch.setenv("COGNITO_ISSUER", issuer)
+    monkeypatch.setenv("COGNITO_JWKS_URL", f"{issuer}/.well-known/jwks.json")
+    monkeypatch.setenv("STAGE", "dev")
+    assert Settings().cognito_audience == Settings().jwt_audience
+
+    monkeypatch.setenv("STAGE", "e2e")
+    assert Settings().cognito_audience is None
+
+    monkeypatch.setenv("COGNITO_JWKS_URL", "https://other.example.test/jwks.json")
+    assert Settings().cognito_audience == Settings().jwt_audience

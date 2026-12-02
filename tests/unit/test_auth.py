@@ -75,10 +75,11 @@ class TestJWTAuth:
 
         assert excinfo.value.detail == NOT_AUTHENTICATED
         assert status.HTTP_403_FORBIDDEN == excinfo.value.status_code
+        assert "Invalid authentication token" in caplog.text
         assert submitted_token not in caplog.text
 
     @pytest.mark.parametrize(
-        "claim", ["exp", "iat", "sub", "iss", "client_id", "token_use"]
+        "claim", ["exp", "iat", "sub", "iss", "aud", "jti", "client_id", "token_use"]
     )
     def test_fail_to_authorize_request_when_required_claim_is_missing(
         self,
@@ -227,14 +228,18 @@ class TestJWTAuth:
         assert excinfo.value.detail == NOT_AUTHENTICATED
         assert status.HTTP_403_FORBIDDEN == excinfo.value.status_code
 
+    @pytest.mark.parametrize("auto_error", [True, False])
     def test_fail_to_authorize_request_due_to_expired_token(
         self,
         empty_request: Mock,
-        jwt_bearer: JWTBearer,
+        settings: Settings,
         signing_key,
+        auto_error: bool,
     ):
         now = datetime.now(UTC)
         expired_token = CognitoAccessToken(
+            aud=Settings().jwt_audience,
+            jti="expired-token",
             exp=int((now - timedelta(days=365)).timestamp()),
             iat=int(now.timestamp()),
             iss=Settings().cognito_issuer,
@@ -246,7 +251,7 @@ class TestJWTAuth:
         empty_request.headers = {"Authorization": f"Bearer {bearer_token}"}
 
         with pytest.raises(HTTPException) as excinfo:
-            jwt_bearer(empty_request)
+            JWTBearer(settings, auto_error=auto_error)(empty_request)
 
         assert excinfo.value.detail == NOT_AUTHENTICATED
         assert status.HTTP_403_FORBIDDEN == excinfo.value.status_code
@@ -269,7 +274,6 @@ class TestJWTAuth:
         {"client_id": "other"},
         {"token_use": "id"},
         {"aud": "other-api"},
-        {"cognito:groups": "blog-admin"},
         {"iat": 4102444800},
     ],
 )
@@ -383,33 +387,6 @@ def test_concurrent_requests_keep_distinct_subjects(jwt_token, signing_key, jwt_
         assert list(pool.map(validate, subjects)) == subjects
 
 
-def test_bound_resource_and_admin_scope(settings, jwt_token, signing_key):
-    from app.dependencies import require_blog_admin
-
-    settings.cognito_resource_audience = "https://api.example.test"
-    settings.cognito_required_scope = "personal-backend-service/admin"
-    verifier = JWTBearer(settings)
-    claims = jwt_token.model_dump(by_alias=True, exclude_none=True)
-    claims.update(
-        {"aud": settings.cognito_resource_audience, "cognito:groups": ["blog-admin"]}
-    )
-
-    def signed_request():
-        signed = jwt.encode(
-            claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
-        )
-        return Mock(headers={"Authorization": f"Bearer {signed}"})
-
-    with pytest.raises(HTTPException) as error:
-        require_blog_admin(verifier(signed_request()), settings)
-    assert error.value.status_code == 403
-    claims["scope"] = settings.cognito_required_scope
-    assert require_blog_admin(verifier(signed_request()), settings).sub == claims["sub"]
-    del claims["aud"]
-    with pytest.raises(HTTPException):
-        verifier(signed_request())
-
-
 def test_tampered_signature_is_rejected(valid_request, jwt_bearer):
     header, payload, signature = valid_request.headers["Authorization"].split(".")
     first = "A" if signature[0] != "A" else "B"
@@ -419,3 +396,66 @@ def test_tampered_signature_is_rejected(valid_request, jwt_bearer):
     with pytest.raises(HTTPException) as error:
         jwt_bearer(valid_request)
     assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize("configured_audience", [None, "https://api.example.test"])
+def test_access_token_must_target_the_blog(
+    settings, jwt_token, signing_key, configured_audience
+):
+    settings.cognito_resource_audience = configured_audience
+    verifier = JWTBearer(settings)
+    claims = jwt_token.model_dump(by_alias=True, exclude_none=True)
+
+    def verify():
+        signed = jwt.encode(
+            claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+        )
+        return verifier(Mock(headers={"Authorization": f"Bearer {signed}"}))
+
+    claims.pop("aud", None)
+    with pytest.raises(HTTPException) as error:
+        verify()
+    assert error.value.status_code == 403
+    claims["aud"] = "https://other.example.test"
+    with pytest.raises(HTTPException) as error:
+        verify()
+    assert error.value.status_code == 403
+    claims["aud"] = configured_audience or settings.jwt_audience
+    assert verify().sub == jwt_token.sub
+
+
+def test_legacy_timestamp_and_subject_formats_remain_accepted(
+    jwt_token, signing_key, jwt_bearer
+):
+    claims = jwt_token.model_dump() | {
+        "exp": str(jwt_token.exp),
+        "iat": str(jwt_token.iat),
+        "sub": "",
+    }
+    signed = jwt.encode(
+        claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+    )
+    verified = jwt_bearer(Mock(headers={"Authorization": f"Bearer {signed}"}))
+    assert verified is not None
+    assert (verified.exp, verified.iat, verified.sub) == (
+        jwt_token.exp,
+        jwt_token.iat,
+        "",
+    )
+
+
+@pytest.mark.parametrize("auto_error", [True, False])
+def test_unexpected_jwt_validation_error_fails_closed(
+    valid_request, settings, monkeypatch, auto_error
+):
+    decoder = Mock(side_effect=RuntimeError("fixture failure"))
+    monkeypatch.setattr("app.jwt_bearer.jwt.decode", decoder)
+    bearer = JWTBearer(settings, auto_error=auto_error)
+    if auto_error:
+        with pytest.raises(HTTPException) as error:
+            bearer(valid_request)
+        assert error.value.status_code == status.HTTP_403_FORBIDDEN
+        assert error.value.detail == NOT_AUTHENTICATED
+    else:
+        assert bearer(valid_request) is None
+    decoder.assert_called_once()

@@ -50,11 +50,6 @@ resource "aws_cognito_user_pool_domain" "blog" {
   user_pool_id          = aws_cognito_user_pool.blog.id
 }
 
-resource "aws_cognito_user_group" "admin" {
-  name         = "blog-admin"
-  user_pool_id = aws_cognito_user_pool.blog.id
-}
-
 resource "aws_cognito_user_pool_client" "admin" {
   name                                 = "${local.app_name}-admin"
   user_pool_id                         = aws_cognito_user_pool.blog.id
@@ -96,14 +91,14 @@ locals {
 
 output "cognito" {
   value = {
-    user_pool_id  = aws_cognito_user_pool.blog.id
-    issuer        = local.cognito_issuer
-    jwks_url      = "${local.cognito_issuer}/.well-known/jwks.json"
-    discovery_url = "${local.cognito_issuer}/.well-known/openid-configuration"
-    login_domain  = "https://${aws_cognito_user_pool_domain.blog.domain}.auth.${var.aws_region}.amazoncognito.com"
-    client_id     = aws_cognito_user_pool_client.admin.id
-    admin_group   = aws_cognito_user_group.admin.name
-    scopes        = aws_cognito_user_pool_client.admin.allowed_oauth_scopes
+    user_pool_id      = aws_cognito_user_pool.blog.id
+    issuer            = local.cognito_issuer
+    jwks_url          = "${local.cognito_issuer}/.well-known/jwks.json"
+    discovery_url     = "${local.cognito_issuer}/.well-known/openid-configuration"
+    login_domain      = "https://${aws_cognito_user_pool_domain.blog.domain}.auth.${var.aws_region}.amazoncognito.com"
+    client_id         = aws_cognito_user_pool_client.admin.id
+    resource_audience = "https://${local.app_name}"
+    scopes            = aws_cognito_user_pool_client.admin.allowed_oauth_scopes
   }
 }
 

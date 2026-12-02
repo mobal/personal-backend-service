@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 
 class JWTToken(BaseModel):
@@ -14,15 +14,11 @@ class JWTToken(BaseModel):
 
 
 class CognitoAccessToken(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    sub: str = Field(min_length=1)
+    sub: str
     iss: str
     exp: int
     iat: int
     client_id: str
     token_use: Literal["access"]
-    scope: str = ""
-    groups: list[str] = Field(default_factory=list, alias="cognito:groups")
     aud: str | None = None
-    jti: str | None = None
+    jti: str

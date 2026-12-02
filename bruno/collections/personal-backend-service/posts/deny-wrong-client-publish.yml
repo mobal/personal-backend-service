@@ -1,0 +1,21 @@
+info:
+  name: Deny publish to an unrelated client
+  type: http
+  seq: 22
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/posts/{{postId}}/publish"
+  auth:
+    type: bearer
+    token: "{{wrongClientToken}}"
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        if (!bru.getVar('wrongClientToken')) throw new Error('This scenario requires its Cognito token fixture');
+    - type: tests
+      code: |-
+        test('requires the blog app client', () => {
+          expect(res.status).to.equal(403);
+          expect(res.body.message).to.equal('Not authenticated');
+        });

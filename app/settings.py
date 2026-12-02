@@ -14,9 +14,7 @@ class Settings(BaseSettings):
     cognito_issuer: str
     cognito_jwks_url: str
     cognito_client_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
-    cognito_admin_group: str = Field(default="blog-admin", min_length=1)
     cognito_resource_audience: str | None = None
-    cognito_required_scope: str | None = None
     debug: bool = False
     app_name: str
     attachments_bucket_name: str
@@ -24,7 +22,6 @@ class Settings(BaseSettings):
     blog_description: str = "Published articles"
     blog_title: str = "Personal Backend Service"
     blog_url: str | None = None
-    jwt_secret_ssm_param_name: str = Field(alias="JWT_SECRET_SSM_PARAM_NAME")
     ssh_host: str
     ssh_known_hosts: str | None = None
     ssh_password_ssm_param_name: str | None = None
@@ -63,14 +60,23 @@ class Settings(BaseSettings):
             _ = url.port  # Validate the configured port during startup.
         return self
 
+    @property
+    def cognito_audience(self) -> str | None:
+        if (
+            self.cognito_resource_audience is None
+            and self.stage == "e2e"
+            and urlsplit(self.cognito_issuer).hostname
+            in {"localhost", "127.0.0.1", "::1"}
+            and self.cognito_jwks_url == f"{self.cognito_issuer}/.well-known/jwks.json"
+        ):
+            # shortcut: local SDK tokens lack aud, remove once the emulator supports resource binding.
+            return None
+        return self.cognito_resource_audience or self.jwt_audience
+
     @computed_field
     @cached_property
     def jwt_audience(self) -> str:
         return f"https://{self.stage}-{self.app_name}"
-
-    @cached_property
-    def jwt_secret(self) -> str:
-        return parameters.get_parameter(self.jwt_secret_ssm_param_name, decrypt=True)
 
     @property
     def _ssh_password_parameter_name(self) -> str:

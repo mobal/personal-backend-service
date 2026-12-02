@@ -44,6 +44,7 @@ def jwt_token(user_dict: dict[str, str | None]) -> CognitoAccessToken:
     return CognitoAccessToken(
         exp=int((now + timedelta(days=365)).timestamp()),
         iat=int(now.timestamp()),
+        aud=Settings().jwt_audience,
         client_id=Settings().cognito_client_id,
         token_use="access",
         iss=Settings().cognito_issuer,

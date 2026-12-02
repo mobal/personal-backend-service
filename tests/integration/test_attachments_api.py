@@ -213,17 +213,19 @@ class TestAttachmentsApi:
     @pytest.mark.parametrize(
         "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
     )
-    def test_reader_cannot_access_unpublished_content(
+    def test_wrong_audience_cannot_access_unpublished_content(
         self, unpublished_post_with_attachment, signing_key, user_dict, test_client
     ):
         post = unpublished_post_with_attachment
-        token, _ = generate_jwt_token(signing_key, user_dict, admin=False)
+        token, _ = generate_jwt_token(
+            signing_key, user_dict, audience="https://other.example.test"
+        )
         headers = {"Authorization": f"Bearer {token}"}
         base = f"/api/v1/posts/{post.id}"
         attachment = f"{base}/attachments/{post.attachments[0].id}"
         for path in [base, f"{base}/attachments", attachment, f"{attachment}/download"]:
             result = test_client.get(path, headers=headers, follow_redirects=False)
-            assert result.status_code == 404
+            assert result.status_code == 403
             assert "Location" not in result.headers
         assert test_client.delete(base, headers=headers).status_code == 403
 

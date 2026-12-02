@@ -34,14 +34,14 @@ OPENAPI_TAGS = [
         "name": "posts",
         "description": (
             "Markdown blog posts. Read endpoints are public; create, update "
-            "and delete require a blog administrator access token."
+            "and delete require a valid JWT."
         ),
     },
     {
         "name": "attachments",
         "description": (
             "Attachments nested under a post (`/posts/{postUuid}/attachments`). "
-            "Adding an attachment requires a blog administrator access token."
+            "Adding an attachment requires a valid JWT."
         ),
     },
     {
@@ -63,7 +63,7 @@ app = FastAPI(
         "## API conventions\n\n"
         "- All routes use the `/api/v1` prefix.\n"
         "- Request and response bodies use camelCase JSON.\n"
-        "- Protected operations require a blog administrator Cognito access token.\n"
+        "- Protected operations require a Cognito access token for this API.\n"
         "- Tokens must be sent as `Authorization: Bearer <token>`.\n"
         "- Errors use `{status, id, message}`.\n"
         "- Validation errors additionally include an `errors` array.\n"

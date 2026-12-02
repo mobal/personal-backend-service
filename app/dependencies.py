@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Annotated, Any
 
 import boto3
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Request
 from fastapi.security import HTTPBearer
 from fastapi.security.http import HTTPAuthorizationCredentials
 
@@ -134,26 +134,3 @@ def get_optional_jwt_bearer(
     if request.headers.get("Authorization") is None:
         return None
     return get_jwt_bearer(request, settings, _security)
-
-
-def _has_admin_access(token: CognitoAccessToken, settings: Settings) -> bool:
-    scope = settings.cognito_required_scope
-    return settings.cognito_admin_group in token.groups and (
-        scope is None or scope in token.scope.split()
-    )
-
-
-def require_blog_admin(
-    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> CognitoAccessToken:
-    if not _has_admin_access(token, settings):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-    return token
-
-
-def can_read_unpublished(
-    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> bool:
-    return token is not None and _has_admin_access(token, settings)

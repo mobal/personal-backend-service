@@ -2,7 +2,6 @@ import base64
 import io
 import json
 import os
-import secrets
 import uuid
 from contextlib import ExitStack
 from datetime import UTC, datetime
@@ -35,7 +34,6 @@ os.environ.update(
         "COGNITO_JWKS_URL": "https://issuer.example.test/pool/.well-known/jwks.json",
         "COGNITO_CLIENT_ID": "test-client",
         "DEBUG": "true",
-        "JWT_SECRET_SSM_PARAM_NAME": "/dev/secrets/secret",
         "POWERTOOLS_LOG_LEVEL": "DEBUG",
         "SSH_HOST": "localhost",
         "SSH_PASSWORD_SSM_PARAM_NAME": "/test/personal-backend-service/ssh/password",
@@ -74,21 +72,13 @@ def faker():
 
 
 @pytest.fixture(autouse=True)
-def setup(monkeypatch, jwt_secret_ssm_param_value: str):
+def setup():
     with mock_aws():
-        monkeypatch.setenv(
-            "JWT_SECRET_SSM_PARAM_NAME", os.getenv("JWT_SECRET_SSM_PARAM_NAME")
-        )
         ssm_client = boto3.client(
             "ssm",
             region_name=os.getenv("AWS_REGION_NAME"),
             aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID"),
             aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY"),
-        )
-        ssm_client.put_parameter(
-            Name=os.getenv("JWT_SECRET_SSM_PARAM_NAME"),
-            Value=jwt_secret_ssm_param_value,
-            Type="SecureString",
         )
         ssm_client.put_parameter(
             Name=os.getenv("SSH_PASSWORD_SSM_PARAM_NAME"),
@@ -210,11 +200,6 @@ def initialize_posts_table(
     with posts_table.batch_writer() as batch:
         for post in posts:
             batch.put_item(Item=post.model_dump())
-
-
-@pytest.fixture(scope="session")
-def jwt_secret_ssm_param_value() -> str:
-    return secrets.token_hex(32)
 
 
 @pytest.fixture

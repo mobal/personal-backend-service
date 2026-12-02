@@ -1,7 +1,7 @@
 info:
   name: Delete post — ID token
   type: http
-  seq: 17
+  seq: 20
 
 http:
   method: DELETE
@@ -12,6 +12,9 @@ http:
 
 runtime:
   scripts:
+    - type: before-request
+      code: |-
+        if (!bru.getVar('adminIdToken')) throw new Error('This scenario requires its Cognito token fixture');
     - type: tests
       code: |-
         test('responds with 403', () => {

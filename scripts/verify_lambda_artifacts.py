@@ -40,7 +40,6 @@ IMPORT_ENV = {
     "COGNITO_JWKS_URL": "https://issuer.example.test/pool/.well-known/jwks.json",
     "COGNITO_CLIENT_ID": "artifact-test",
     "DEBUG": "true",
-    "JWT_SECRET_SSM_PARAM_NAME": "/artifact-smoke-test/jwt",
     "SSH_HOST": "localhost",
     "SSH_PASSWORD_SSM_PARAM_NAME": "/artifact-smoke-test/ssh/password",
     "SSH_ROOT_PATH": "/",

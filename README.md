@@ -35,7 +35,7 @@ A production-grade personal blog backend. Posts are stored in **DynamoDB**, rend
 | API Adapter | Mangum (AWS Lambda + API Gateway V2) |
 | Database | DynamoDB (single table, 3 GSIs) |
 | Object Storage | S3 (private attachments, stable API download links) |
-| Auth | Cognito access token (RS256 bearer), blog-admin group for writes and private reads |
+| Auth | Cognito access token (RS256 bearer) for the blog API audience |
 | Markdown | python-markdown |
 | Date/Time | Python stdlib `datetime` |
 | Validation | Pydantic v2 (camelCase alias) |
@@ -72,7 +72,7 @@ flowchart TD
     B -->|AWS_PROXY| C
     C -->|CRUD| D
     C -->|get/put| E
-    C -->|jwt_secret| F
+    C -->|SSH password| F
     C -->|publish .md| H
 ```
 
@@ -91,12 +91,12 @@ blog (`{BLOG_URL}/{postPath}`); without it they link to this API.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/posts` | Blog admin | Create a new post |
+| POST | `/posts` | Blog access token | Create a new post |
 | GET | `/posts` | No | List published posts (paginated) |
-| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (an admin token also returns drafts and scheduled posts) |
-| PUT | `/posts/{uuid}` | Blog admin | Update post |
-| POST | `/posts/{uuid}/publish` | Blog admin | Write post Markdown to the remote blog server |
-| DELETE | `/posts/{uuid}` | Blog admin | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
+| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (a valid access token for this API also returns drafts and scheduled posts) |
+| PUT | `/posts/{uuid}` | Blog access token | Update post |
+| POST | `/posts/{uuid}/publish` | Blog access token | Write post Markdown to the remote blog server |
+| DELETE | `/posts/{uuid}` | Blog access token | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
 | GET | `/posts/archive` | No | Archive grouped by year-month |
 | GET | `/posts/{year}/{month}/{day}/{slug}` | No | Get post by date path + slug |
 
@@ -147,7 +147,7 @@ Nested under posts: `/posts/{postUuid}/attachments`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `` | Blog admin | Add attachment (base64) |
+| POST | `` | Blog access token | Add attachment (base64) |
 | GET | `` | No | List attachments |
 | GET | `/{attachmentUuid}` | No | Get attachment metadata |
 | GET | `/{attachmentUuid}/download` | No | Redirect to a fresh signed S3 URL |
@@ -242,7 +242,7 @@ endpoint for due posts if automatic publication is required.
 | `GET /posts` | Includes non-deleted posts whose `publishedAt` is in the past, newest first across pages, up to 100 per page (follow `exclusiveStartKey` for more) |
 | `GET /posts/archive` | Groups non-deleted posts whose `publishedAt` is in the past |
 | Date/slug reads | Return only non-deleted posts whose `publishedAt` is in the past |
-| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With an admin token: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
+| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With a valid access token for this API: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
 | Remote publication | Writes raw Markdown through the authenticated publish endpoint |
 
 The API treats a post as public only when its publication timestamp is due.
@@ -316,9 +316,8 @@ Configuration values sourced from env vars. AWS credentials are not application 
 | `BLOG_TITLE` / `BLOG_DESCRIPTION` | Feed title and description (optional, default `Personal Backend Service` / `Published articles`) |
 | `DEBUG` | true/false |
 | `COGNITO_ISSUER` / `COGNITO_JWKS_URL` | Trusted issuer and JWKS URL from the environment’s pool |
-| `COGNITO_CLIENT_ID` / `COGNITO_ADMIN_GROUP` | Public admin client ID and required group (default `blog-admin`) |
-| `COGNITO_REQUIRED_SCOPE` / `COGNITO_RESOURCE_AUDIENCE` | Optional additional scope and resource binding |
-| `JWT_SECRET_SSM_PARAM_NAME` | Legacy configuration retained for rollback pending verified cutover |
+| `COGNITO_CLIENT_ID` | Public app client ID for the blog API |
+| `COGNITO_RESOURCE_AUDIENCE` | Expected resource URI (defaults to `https://{stage}-{app_name}`) |
 | `SSH_HOST` / `SSH_USERNAME` / `SSH_ROOT_PATH` | SFTP publish target |
 | `SSH_KNOWN_HOSTS` | `blog.example.com ssh-ed25519 AAAA...` (required for production) |
 | `SSH_PASSWORD_SSM_PARAM_NAME` | `/dev/personal-backend-service/ssh/password` |
@@ -466,7 +465,6 @@ docker compose cp emulator:/home/emulator/.aws/emulator/9297/ca.pem "$AWS_CA_BUN
 export AWS_DEFAULT_REGION=eu-central-1 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
 export STAGE=e2e APP_NAME=personal-backend-service ATTACHMENTS_BUCKET_NAME=attachments
 export DEBUG=true
-export JWT_SECRET_SSM_PARAM_NAME=/e2e/secrets/jwt
 export SSH_HOST=localhost SSH_USERNAME=ci SSH_ROOT_PATH=/root
 export SSH_PASSWORD_SSM_PARAM_NAME=/e2e/personal-backend-service/ssh/password
 
@@ -479,7 +477,7 @@ SSL_CERT_FILE="$AWS_CA_BUNDLE" uv run uvicorn app.api_handler:app --env-file "$c
 Notes:
 - Emulator health: `curl --cacert "$AWS_CA_BUNDLE" https://127.0.0.1:9297/__admin/health` returns `ok`.
 - After restarting the emulator, seed it again and restart the app (new CA, empty state).
-- The backend trusts the generated emulator CA for JWKS. Bruno uses the same CA for Cognito refresh requests and presigned S3 downloads.
+- The local seed scripts use `AWS_ENDPOINT_URL`. Cognito seeding accepts loopback endpoints, including custom ports. The backend trusts the generated emulator CA for JWKS. Bruno uses the same CA for Cognito refresh requests and presigned S3 downloads.
 
 ### API tests with Bruno
 
@@ -501,7 +499,8 @@ bruno/
 
 - Requests share state (`postId`, `attachmentId`, ...) through runtime variables, so run a
   whole folder, or the whole collection with `-r`, in order.
-- The runner creates admin and reader sessions with the AWS Emulator Cognito SDK endpoint and refreshes access tokens during the collection. Bruno checks ID-token rejection. The Python suite checks expired tokens. Browser PKCE and managed login are covered by the [staging smoke-test procedure](docs/cognito-smoke-test.md).
+- The runner obtains genuine access tokens from the AWS Emulator and refreshes them during the collection. Bruno checks rejection of ID tokens, expired access tokens and access tokens from a different client. The local runner waits five minutes for a genuine access token to expire. Browser PKCE and managed login are covered by the [staging smoke-test procedure](docs/cognito-smoke-test.md).
+- To run against a different backend, select `baseUrl` in Bruno or pass `--env-var baseUrl=...` to the CLI. Public requests can run without a session. For authenticated requests, supply a Cognito token for that backend in `BLOG_ACCESS_TOKEN`. Supply `BLOG_EXPIRED_TOKEN`, `BLOG_ID_TOKEN`, and `BLOG_WRONG_CLIENT_TOKEN` to run the corresponding rejection cases.
 - "Get attachment download — redirect" turns redirect following off to assert the 302;
   the next request downloads the presigned URL.
 - The Docker image is pinned (`usebruno/cli:4.4.0`). Bump it deliberately, and re-run the
@@ -594,4 +593,4 @@ scripts/                    # emulator seeding, Lambda build/packaging
 - **Embedded attachments** - Attachments are stored as a list within the Post DynamoDB item (no separate table).
 - **Soft-delete** - `deleted_at` timestamp; deleted posts are filtered out via DynamoDB `FilterExpression`.
 - **SFTP publisher** - `PublisherService` uses `sshfs` to write `.md` files to a remote server after their `published_at` is in the past.
-- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. The admin group controls mutations and private content.
+- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. A valid access token bound to the blog audience permits writes and access to private content.

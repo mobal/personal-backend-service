@@ -7,8 +7,13 @@ from app.settings import Settings
 
 
 def generate_jwt_token(
-    signing_key, user_dict: dict[str, str | None], exp: int = 1, *, admin: bool = True
+    signing_key,
+    user_dict: dict[str, str | None],
+    exp: int = 1,
+    *,
+    audience: str | None = None,
 ) -> tuple[str, str]:
+    settings = Settings()
     iat = datetime.now(UTC)
     exp = iat + timedelta(hours=exp)
     token_id = str(uuid.uuid4())
@@ -17,10 +22,10 @@ def generate_jwt_token(
             {
                 "exp": int(exp.timestamp()),
                 "iat": int(iat.timestamp()),
-                "iss": Settings().cognito_issuer,
+                "iss": settings.cognito_issuer,
                 "token_use": "access",
-                "client_id": Settings().cognito_client_id,
-                "cognito:groups": ["blog-admin"] if admin else [],
+                "client_id": settings.cognito_client_id,
+                "aud": audience or settings.jwt_audience,
                 "jti": token_id,
                 "sub": user_dict["id"],
             },
