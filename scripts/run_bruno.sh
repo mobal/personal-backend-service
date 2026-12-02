@@ -8,4 +8,4 @@ docker run --rm --network "container:$emulator_id" \
   --volumes-from "$emulator_id:ro" \
   -e NODE_EXTRA_CA_CERTS=/home/emulator/.aws/emulator/9297/ca.pem \
   -e BLOG_TEST_SESSION -v "$PWD/bruno/collections/personal-backend-service:/bruno:ro" \
-  usebruno/cli:4.4.0 run --env e2e -r
+  "${BRUNO_IMAGE:-usebruno/cli:4.4.0}" run --env e2e -r

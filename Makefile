@@ -68,7 +68,7 @@ down: ## Stop the docker compose stack and drop its volumes
 	docker compose down -v --remove-orphans
 
 e2e: up ## Run the Bruno collection against the compose stack (run `make down` after)
-	./scripts/run_bruno.sh
+	BRUNO_IMAGE="$(BRUNO_IMAGE)" ./scripts/run_bruno.sh
 
 ##@ Build & deploy
 
