@@ -5,7 +5,7 @@ resource "aws_dynamodb_table" "posts" {
   deletion_protection_enabled = local.is_production
 
   point_in_time_recovery {
-    enabled = false
+    enabled = var.enable_pitr
   }
 
   attribute {

@@ -350,7 +350,7 @@ Error responses use a standard `ErrorResponse` shape: `{ status, id, message }`.
 | `aws_iam_role` / `aws_iam_policy` | Scoped Lambda IAM for DynamoDB, SSM, S3, and CloudWatch logs |
 | `aws_lambda_permission` | API Gateway invoke permission |
 
-Production (`stage = "prod"` or `"production"`) enables DynamoDB deletion protection. Point-in-time recovery is disabled to avoid backup charges; enable it if the value of recovery outweighs the added cost.
+Production (`stage = "prod"` or `"production"`) enables DynamoDB deletion protection. Point-in-time recovery is enabled by default for the posts table and incurs DynamoDB backup charges. Set `enable_pitr = false` in environments that can do without this recovery option.
 
 The HTTP API stage defaults to a burst of 20 requests and a sustained rate of 10 requests per second. Adjust `throttling_burst_limit` and `throttling_rate_limit` per environment. Both must be at least 1, and the burst must be an integer.
 

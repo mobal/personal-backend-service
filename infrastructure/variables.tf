@@ -40,6 +40,12 @@ variable "debug" {
   type    = bool
 }
 
+variable "enable_pitr" {
+  description = "Enable point-in-time recovery for the posts table."
+  type        = bool
+  default     = true
+}
+
 variable "jwt_secret_ssm_param_name" {
   type = string
 }
