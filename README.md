@@ -297,6 +297,8 @@ erDiagram
 
 **Soft-delete pattern**: Posts with a non-null `deleted_at` are excluded from all queries. Deleting a post also removes its S3 attachment objects and the published `{id}.md` file on the blog server, best effort: a failure there is logged and does not fail the request (the item itself stays in the table).
 
+Post writes reserve new titles and permalink paths in the same DynamoDB transaction as the post update. Existing posts are still checked through their indexes. Renames and soft-deletes release the corresponding reservations. Deploy the same writer version for all callers during cutover so each write honors those reservations.
+
 **Permalinks**: `slug` and `postPath` are derived from the title and the creation date while a post is a draft or scheduled. Once a post is published its `slug` and `postPath` stay fixed, so renaming it changes the title but not its URL.
 
 ---

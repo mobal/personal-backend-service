@@ -9,6 +9,7 @@ from tests.helpers.utils import generate_jwt_token
 
 from app.dependencies import get_settings
 from app.models.post import Post
+from app.repositories.post_repository import PostRepository
 from app.schemas.post_schema import MAX_TITLE_LENGTH, CreatePost
 from app.services.attachment_service import AttachmentService
 from app.services.publisher_service import PublisherService
@@ -23,6 +24,59 @@ HEADER_EMPTY_BEARER = "Bearer "
 
 
 class TestPostsApi:
+    @pytest.mark.parametrize("title", ["Atomic duplicate", "Atomic, duplicate!"])
+    def test_create_rejects_uniqueness_conflict_when_indexes_are_stale(
+        self, title, create_post, signing_key, user_dict, test_client, patch_object
+    ):
+        token, _ = generate_jwt_token(signing_key, user_dict)
+        headers = {"Authorization": f"Bearer {token}"}
+        body = create_post.model_dump(by_alias=True, mode="json")
+        body["title"] = "Atomic duplicate"
+        assert test_client.post(BASE_URL, json=body, headers=headers).status_code == 201
+
+        patch_object(PostRepository, "get_post_by_title", return_value=None)
+        patch_object(PostRepository, "get_post_by_post_path", return_value=None)
+        body["title"] = title
+        response = test_client.post(BASE_URL, json=body, headers=headers)
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["message"] == (
+            "There is already a post with this title"
+            if title == "Atomic duplicate"
+            else "There is already a post with this date and slug"
+        )
+
+    def test_rename_and_delete_release_uniqueness_keys(
+        self, create_post, signing_key, user_dict, test_client
+    ):
+        token, _ = generate_jwt_token(signing_key, user_dict)
+        headers = {"Authorization": f"Bearer {token}"}
+        body = create_post.model_dump(by_alias=True, mode="json")
+        body.update(title="Reusable title", publishedAt=None)
+        created = test_client.post(BASE_URL, json=body, headers=headers)
+        assert created.status_code == status.HTTP_201_CREATED
+        location = created.headers["Location"]
+
+        assert (
+            test_client.put(
+                location, json={"title": "Renamed title"}, headers=headers
+            ).status_code
+            == status.HTTP_204_NO_CONTENT
+        )
+        assert (
+            test_client.post(BASE_URL, json=body, headers=headers).status_code
+            == status.HTTP_201_CREATED
+        )
+
+        assert test_client.delete(location, headers=headers).status_code == (
+            status.HTTP_204_NO_CONTENT
+        )
+        body["title"] = "Renamed title"
+        assert (
+            test_client.post(BASE_URL, json=body, headers=headers).status_code
+            == status.HTTP_201_CREATED
+        )
+
     @pytest.fixture
     def create_post(self, make_post) -> CreatePost:
         post = make_post()

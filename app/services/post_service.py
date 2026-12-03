@@ -25,7 +25,7 @@ from app.models.response import (
     Page,
     Post as PostResponse,
 )
-from app.repositories.post_repository import PostRepository
+from app.repositories.post_repository import PostRepository, PostWriteConflictError
 
 
 class FilterExpressions:
@@ -164,8 +164,23 @@ class PostService:
                 "updated_at": None,
             }
         )
-        self._post_repository.create_post(data)
+        try:
+            self._post_repository.create_post(data)
+        except PostWriteConflictError as error:
+            raise self._write_conflict(error) from error
         return Post(**data)
+
+    def _write_conflict(
+        self, error: PostWriteConflictError
+    ) -> PostAlreadyExistsException:
+        return PostAlreadyExistsException(
+            {
+                "title": self.ERROR_POST_EXISTS,
+                "post_path": self.ERROR_POST_PATH_EXISTS,
+            }.get(
+                error.field, "The post changed during the request. Retry the operation."
+            )
+        )
 
     def _slug_and_post_path(
         self, title: str, created_at: datetime, post_uuid: str | None = None
@@ -195,6 +210,8 @@ class PostService:
                 {"deleted_at": now, "updated_at": now},
                 Attr("id").exists() & FilterExpressions.NOT_DELETED,
             )
+        except PostWriteConflictError as error:
+            raise self._write_conflict(error) from error
         except ClientError as exc:
             if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
                 raise PostNotFoundException(self.ERROR_POST_NOT_FOUND)
@@ -342,6 +359,8 @@ class PostService:
                 update_data,
                 Attr("id").exists() & FilterExpressions.NOT_DELETED,
             )
+        except PostWriteConflictError as error:
+            raise self._write_conflict(error) from error
         except ClientError as exc:
             if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
                 raise PostNotFoundException(self.ERROR_POST_NOT_FOUND)

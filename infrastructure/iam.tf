@@ -40,6 +40,14 @@ resource "aws_iam_policy" "lambda_policy" {
         ]
       },
       {
+        Effect   = "Allow"
+        Action   = "dynamodb:DeleteItem"
+        Resource = aws_dynamodb_table.posts.arn
+        Condition = {
+          "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["post-unique#*"] }
+        }
+      },
+      {
         Effect = "Allow"
         Action = [
           "s3:DeleteObject",

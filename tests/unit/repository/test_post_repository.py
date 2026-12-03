@@ -9,7 +9,7 @@ from boto3.dynamodb.conditions import Attr, ConditionBase
 from botocore.exceptions import ClientError
 
 from app.models.post import Post
-from app.repositories.post_repository import PostRepository
+from app.repositories.post_repository import PostRepository, PostWriteConflictError
 
 LARGE_SIZED_POST_MAX_LENGTH = 25_000
 LARGE_SIZED_POST_MIN_LENGTH = 10_000
@@ -61,6 +61,21 @@ class TestPostRepository:
         response = posts_table.get_item(Key={"id": post_dict["id"]})
 
         assert response["Item"] == post_dict
+
+    def test_failed_create_does_not_replace_post_or_reserve_its_new_keys(
+        self, posts, post_repository, posts_table
+    ):
+        original = posts[0].model_dump()
+        proposed = original | {
+            "title": "Another title",
+            "post_path": "2026/12/03/another-title",
+        }
+
+        with pytest.raises(PostWriteConflictError, match="id"):
+            post_repository.create_post(proposed)
+
+        assert posts_table.get_item(Key={"id": original["id"]})["Item"] == original
+        post_repository.create_post(proposed | {"id": str(uuid.uuid4())})
 
     def test_successfully_get_all_posts(
         self,
