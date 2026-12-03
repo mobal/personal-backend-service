@@ -40,9 +40,9 @@ Post paths below are relative to `/api/v1/posts`. The API Gateway HTTP API forwa
 | Access today | Operation | Required migration behavior |
 |---|---|---|
 | Public | GET /health and /rss.xml, GET post collection, /archive and /{year}/{month}/{day}/{slug} | Keep public. Lists, archive, article lookup and feed retain publication filters. |
-| Optional bearer | GET /{uuid} | Published posts visible anonymously. A valid token for the blog API audience also permits reading drafts and scheduled posts. Preserve hiding of deleted posts. |
+| Optional bearer | GET /{uuid} | Published posts visible anonymously. A valid token from the blog app client with `posts-read` or `posts-write` in `cognito:groups` also permits reading drafts and scheduled posts. Preserve hiding of deleted posts. |
 | Optional bearer | GET /{post_uuid}/attachments, /{post_uuid}/attachments/{attachment_uuid}, and its /download | Apply parent visibility before returning metadata or issuing an S3 redirect. |
-| Required bearer | POST collection, PUT and DELETE /{uuid}, POST /{uuid}/publish, POST /{post_uuid}/attachments | Require a valid token for the blog API audience. |
+| Required bearer | POST collection, PUT and DELETE /{uuid}, POST /{uuid}/publish, POST /{post_uuid}/attachments | Require a valid token from the blog app client with `posts-write` in `cognito:groups`. |
 
 The optional dependency branches on absence of the Authorization header. Supplied invalid credentials go through the required verifier and return 403. Preserve the existing status/id/message error body and correlation header. Anonymous private-object lookups retain their existing hidden-object response.
 

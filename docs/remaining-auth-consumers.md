@@ -1,6 +1,6 @@
 # Task 11 — remaining consumers
 
-These migrations have independent acceptance checks. The blog browser client ID and resource audience are specific to the personal backend.
+These migrations have independent acceptance checks. The blog browser client ID and its groups are specific to the personal backend.
 
 | Consumer | Implementation work | Regression evidence required before switching |
 |---|---|---|

@@ -20,7 +20,7 @@ limitations under the License.
 
 ## Overview
 
-A production-grade personal blog backend. Posts are stored in **DynamoDB**, rendered from Markdown to HTML, and served via a **FastAPI** application running on **AWS Lambda** through **Mangum**. Attachments are stored in a private **S3** bucket and downloaded through stable API links that redirect to signed S3 URLs. API Gateway requires a Cognito write scope for mutations. FastAPI checks the app client and validates Cognito RS256 access tokens using cached JWKS.
+A production-grade personal blog backend. Posts are stored in **DynamoDB**, rendered from Markdown to HTML, and served via a **FastAPI** application running on **AWS Lambda** through **Mangum**. Attachments are stored in a private **S3** bucket and downloaded through stable API links that redirect to signed S3 URLs. API Gateway validates JWTs on mutation routes. FastAPI validates Cognito RS256 access tokens using cached JWKS, checks the app client, and requires the `posts-write` group for mutations.
 
 ---
 
@@ -33,7 +33,7 @@ A production-grade personal blog backend. Posts are stored in **DynamoDB**, rend
 | API Adapter | Mangum (AWS Lambda + API Gateway V2) |
 | Database | DynamoDB (single table, 3 GSIs) |
 | Object Storage | S3 (private attachments, stable API download links) |
-| Auth | Cognito access token (RS256 bearer) for the blog API audience |
+| Auth | Cognito access token (RS256 bearer) from the blog app client; `cognito:groups` authorizes |
 | Markdown | python-markdown |
 | Date/Time | Python stdlib `datetime` |
 | Validation | Pydantic v2 (camelCase alias) |
@@ -89,12 +89,12 @@ blog (`{BLOG_URL}/{postPath}`); without it they link to this API.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/posts` | Write scope | Create a new post |
+| POST | `/posts` | `posts-write` group | Create a new post |
 | GET | `/posts` | No | List published posts (paginated) |
-| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (read or write scope also permits drafts and scheduled posts) |
-| PUT | `/posts/{uuid}` | Write scope | Update post |
-| POST | `/posts/{uuid}/publish` | Write scope | Write post Markdown to the remote blog server |
-| DELETE | `/posts/{uuid}` | Write scope | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
+| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (`posts-read` or `posts-write` group also permits drafts and scheduled posts) |
+| PUT | `/posts/{uuid}` | `posts-write` group | Update post |
+| POST | `/posts/{uuid}/publish` | `posts-write` group | Write post Markdown to the remote blog server |
+| DELETE | `/posts/{uuid}` | `posts-write` group | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
 | GET | `/posts/archive` | No | Archive grouped by year-month |
 | GET | `/posts/{year}/{month}/{day}/{slug}` | No | Get post by date path + slug |
 
@@ -146,7 +146,7 @@ Nested under posts: `/posts/{postUuid}/attachments`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `` | Write scope | Add attachment (base64) |
+| POST | `` | `posts-write` group | Add attachment (base64) |
 | GET | `` | Optional JWT | List attachments |
 | GET | `/{attachmentUuid}` | Optional JWT | Get attachment metadata |
 | GET | `/{attachmentUuid}/download` | Optional JWT | Redirect to a fresh signed S3 URL |
@@ -241,7 +241,7 @@ endpoint for due posts if automatic publication is required.
 | `GET /posts` | Includes non-deleted posts whose `publishedAt` is in the past, newest first across pages, up to 100 per page (follow `exclusiveStartKey` for more) |
 | `GET /posts/archive` | Groups non-deleted posts whose `publishedAt` is in the past |
 | Date/slug reads | Return only non-deleted posts whose `publishedAt` is in the past |
-| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With a valid access token carrying the read or write scope: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
+| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With a valid access token whose `cognito:groups` contains `posts-read` or `posts-write`: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
 | Remote publication | Writes raw Markdown through the authenticated publish endpoint |
 
 The API treats a post as public only when its publication timestamp is due.
@@ -318,7 +318,6 @@ Configuration values sourced from env vars. AWS credentials are not application 
 | `DEBUG` | true/false |
 | `COGNITO_ISSUER` / `COGNITO_JWKS_URL` | Trusted issuer and JWKS URL from the environment’s pool |
 | `COGNITO_CLIENT_ID` | Public app client ID for the blog API |
-| `COGNITO_RESOURCE_AUDIENCE` | Expected resource URI (defaults to `https://{stage}-{app_name}`) |
 | `SSH_HOST` / `SSH_USERNAME` / `SSH_ROOT_PATH` | Optional SFTP publish target |
 | `SSH_KNOWN_HOSTS` | `blog.example.com ssh-ed25519 AAAA...` (required when SFTP is configured in production) |
 | `SSH_PASSWORD_SSM_PARAM_NAME` | `/dev/personal-backend-service/ssh/password` |
@@ -504,7 +503,7 @@ bruno/
 
 - Requests share state (`postId`, `attachmentId`, ...) through runtime variables, so run a
   whole folder, or the whole collection with `-r`, in order.
-- The runner provisions temporary reader and writer identities in AWS Emulator and obtains their group memberships. It applies the token trigger to those memberships and signs local test fixtures with a fresh RSA key. The backend fetches the public JWKS through emulator HTTPS and validates the real signatures and claims. Bruno exercises reader and writer access and rejects ID, expired and wrong-client tokens. The local emulator does not serve the browser authorization flow, so [staging smoke tests](docs/cognito-smoke-test.md) cover Cognito issuance and API Gateway enforcement.
+- The runner provisions temporary reader and writer identities in AWS Emulator and obtains their group memberships. It writes those memberships into the `cognito:groups` claim, as Cognito does, and signs local test fixtures with a fresh RSA key. The backend fetches the public JWKS through emulator HTTPS and validates the real signatures and claims. Bruno exercises reader and writer access and rejects ID, expired and wrong-client tokens. The local emulator does not serve the browser authorization flow, so [staging smoke tests](docs/cognito-smoke-test.md) cover Cognito issuance and API Gateway enforcement.
 - To run against a different backend, select `baseUrl` in Bruno or pass `--env-var baseUrl=...` to the CLI. Public requests can run without a session. For authenticated requests, supply a writer token in `BLOG_ACCESS_TOKEN` and a reader token in `BLOG_READER_ACCESS_TOKEN`. Supply `BLOG_EXPIRED_TOKEN`, `BLOG_ID_TOKEN`, and `BLOG_WRONG_CLIENT_TOKEN` to run the corresponding rejection cases.
 - The collection's mutation error assertions use FastAPI responses. Use the [staging procedure](docs/cognito-smoke-test.md) to verify API Gateway's own authorization errors.
 - "Get attachment download — redirect" turns redirect following off to assert the 302;
@@ -599,4 +598,4 @@ scripts/                    # emulator seeding, Lambda build/packaging
 - **Embedded attachments** - Attachments are stored as a list within the Post DynamoDB item (no separate table).
 - **Soft-delete** - `deleted_at` timestamp; deleted posts are filtered out via DynamoDB `FilterExpression`.
 - **SFTP publisher** - `PublisherService` uses `sshfs` to write `.md` files to a remote server after their `published_at` is in the past.
-- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. The write scope permits mutations and private reads. The read scope permits private reads. See [Cognito architecture and deployment](docs/adr-cognito.md).
+- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. Cognito binds access tokens to the app client through `client_id`; `aud` is not required. Membership in the `posts-write` group (from the `cognito:groups` claim) permits mutations and private reads, and `posts-read` permits private reads. See [Cognito architecture and deployment](docs/adr-cognito.md).
