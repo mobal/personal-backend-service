@@ -1,5 +1,9 @@
 # Cognito staging smoke test
 
+The owner checked a manually obtained access token locally and confirmed that its `aud` matches the blog API. Keep the existing audience requirement. The token itself was kept local. For a full smoke test, check `iss`, `client_id`, `token_use=access`, `jti`, `iat` and `exp` as well, and record only pass or fail.
+
+OAuth redirects stay disabled while there is no browser login client. Use the existing manual token flow and the post-editing app to exercise API operations. The browser-specific steps below apply if a browser client is registered later.
+
 Run this procedure after approval for the specific AWS environment. Record the deployed pool, public client ID, artifact revisions, test time, HTTP statuses and correlation IDs. Keep credential entry in the managed login page. Exclude callback queries, tokens and credentials from captures.
 
 1. Open a clean browser profile on the registered admin origin. Start sign-in and verify the Cognito domain, exact callback, code response, S256 challenge and resource parameter matching the API audience. Complete initial password setup and enroll TOTP. Confirm an incorrect code fails, then sign in with a valid code. Verify that callback parameters disappear from the address bar.
