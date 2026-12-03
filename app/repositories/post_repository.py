@@ -1,7 +1,21 @@
+from hashlib import sha256
 from typing import Any
 
-from boto3.dynamodb.conditions import Attr, ConditionBase, Key
+from boto3.dynamodb.conditions import (
+    Attr,
+    ConditionBase,
+    ConditionExpressionBuilder,
+    Key,
+)
 from botocore.exceptions import ClientError
+
+UNIQUE_POST_FIELDS = ("title", "post_path")
+
+
+class PostWriteConflictError(Exception):
+    def __init__(self, field: str):
+        self.field = field
+        super().__init__(field)
 
 
 class PostRepository:
@@ -13,7 +27,78 @@ class PostRepository:
         self._table = db.Table(table_name)
 
     def create_post(self, data: dict):
-        self._table.put_item(Item=data)
+        writes = [
+            (
+                "id",
+                {"Put": {"Item": data, "ConditionExpression": Attr("id").not_exists()}},
+            ),
+            *(
+                (field, self._claim_post_key(field, data[field], data["id"]))
+                for field in UNIQUE_POST_FIELDS
+            ),
+        ]
+        self._write_post_transaction(writes)
+
+    @staticmethod
+    def _post_key_id(field: str, value: str) -> str:
+        return f"post-unique#{field}#{sha256(value.encode()).hexdigest()}"
+
+    def _claim_post_key(self, field: str, value: str, post_uuid: str) -> dict:
+        return {
+            "Put": {
+                "Item": {
+                    "id": self._post_key_id(field, value),
+                    "post_uuid": post_uuid,
+                    # Reservations are excluded by the existing live-post filters.
+                    "deleted_at": "reserved",
+                },
+                "ConditionExpression": Attr("id").not_exists(),
+            }
+        }
+
+    def _release_post_key(self, field: str, value: str, post_uuid: str) -> dict:
+        return {
+            "Delete": {
+                "Key": {"id": self._post_key_id(field, value)},
+                "ConditionExpression": (
+                    Attr("id").not_exists() | Attr("post_uuid").eq(post_uuid)
+                ),
+            }
+        }
+
+    def _write_post_transaction(self, writes: list[tuple[str, dict]]) -> None:
+        items = []
+        for _, item in writes:
+            action, request = next(iter(item.items()))
+            request = {"TableName": self._table.name, **request}
+            condition = ConditionExpressionBuilder().build_expression(
+                request["ConditionExpression"]
+            )
+            request["ConditionExpression"] = condition.condition_expression
+            request["ExpressionAttributeNames"] = (
+                request.get("ExpressionAttributeNames", {})
+                | condition.attribute_name_placeholders
+            )
+            if condition.attribute_value_placeholders:
+                request["ExpressionAttributeValues"] = (
+                    request.get("ExpressionAttributeValues", {})
+                    | condition.attribute_value_placeholders
+                )
+            items.append({action: request})
+        try:
+            self._table.meta.client.transact_write_items(TransactItems=items)
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "TransactionCanceledException":
+                raise
+            for (field, _), reason in zip(
+                writes, error.response.get("CancellationReasons", []), strict=False
+            ):
+                if reason.get("Code") in {
+                    "ConditionalCheckFailed",
+                    "TransactionConflict",
+                }:
+                    raise PostWriteConflictError(field) from error
+            raise
 
     def get_all_posts(
         self, filter_expression: ConditionBase, fields: list[str]
@@ -104,7 +189,39 @@ class PostRepository:
             "ExpressionAttributeValues": attr_values,
         }
 
-        self._table.update_item(**update_kwargs)
+        if not (data.keys() & {"title", "published_at", "post_path", "deleted_at"}):
+            self._table.update_item(**update_kwargs)
+            return
+
+        current = self._table.get_item(Key={"id": post_uuid}, ConsistentRead=True).get(
+            "Item"
+        )
+        if not current or current.get("deleted_at") is not None:
+            self._table.update_item(**update_kwargs)
+            return
+
+        writes = [("id", {"Update": update_kwargs})]
+        for field in UNIQUE_POST_FIELDS:
+            previous = current.get(field)
+            next_value = None if data.get("deleted_at") else data.get(field, previous)
+            condition_expression &= (
+                Attr(field).not_exists()
+                if field not in current
+                else Attr(field).eq(previous)
+            )
+            if previous == next_value:
+                continue
+            if next_value:
+                writes.append(
+                    (field, self._claim_post_key(field, next_value, post_uuid))
+                )
+            if previous:
+                writes.append(
+                    (field, self._release_post_key(field, previous, post_uuid))
+                )
+
+        update_kwargs["ConditionExpression"] = condition_expression
+        self._write_post_transaction(writes)
 
     def append_attachment(self, post_uuid: str, attachment: dict[str, Any]) -> None:
         current = self.get_post_by_uuid(post_uuid)

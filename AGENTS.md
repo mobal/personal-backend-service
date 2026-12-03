@@ -10,7 +10,7 @@
 - Security / infra checks: `make bandit`, `make tflint`
 - Lambda entry point: `app/api_handler.py`
 - Architecture: `routers -> services -> repositories`
-- Outbound integrations: `app/clients/`
+- Outbound storage integrations: `app/services/s3_storage_service.py` and `app/services/sshfs_storage_service.py`
 - Pydantic contracts: `app/models/`
 - Terraform: `infrastructure/`
 - Configuration: `app/settings.py` using `pydantic-settings`
@@ -66,7 +66,7 @@ Do not implement from `AGENTS.md` assumptions alone.
 - Do not add a dependency, tool, abstraction, or architectural pattern when existing code already covers the need.
 - Catch exceptions only to recover, translate, add meaningful context, or perform cleanup.
 - Do not silently swallow errors.
-- Outbound HTTP integrations belong in `app/clients/`.
+- Keep outbound storage calls in the existing storage services.
 - Request/response and shared Pydantic contracts belong in `app/models/`.
 
 ## Bug Fixes

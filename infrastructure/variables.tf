@@ -40,6 +40,12 @@ variable "debug" {
   type    = bool
 }
 
+variable "enable_pitr" {
+  description = "Enable point-in-time recovery for the posts table."
+  type        = bool
+  default     = true
+}
+
 variable "lambda_hash" {
   type = string
 }
@@ -68,27 +74,36 @@ variable "blog_description" {
 }
 
 variable "ssh_host" {
-  type = string
+  type    = string
+  default = ""
 }
 
 variable "ssh_known_hosts" {
   default     = ""
-  description = "Verified SSH host keys of ssh_host in OpenSSH known_hosts format. Required in production."
+  description = "Verified SSH host keys in OpenSSH known_hosts format. Required when SFTP is configured in production."
   type        = string
   nullable    = false
 
   validation {
-    condition     = !local.is_production || trimspace(var.ssh_known_hosts) != ""
+    condition     = !local.is_production || var.ssh_host == "" || trimspace(var.ssh_known_hosts) != ""
     error_message = "Set ssh_known_hosts to the verified SFTP host key in production."
   }
 }
 
 variable "ssh_root_path" {
-  type = string
+  type    = string
+  default = ""
 }
 
 variable "ssh_username" {
-  type = string
+  type    = string
+  default = ""
+}
+
+variable "ssh_password_ssm_param_name" {
+  description = "Optional SFTP password parameter override. Defaults to /{stage}/{app_name}/ssh/password."
+  type        = string
+  default     = ""
 }
 
 variable "powertools_log_level" {
@@ -121,4 +136,26 @@ variable "tags" {
 variable "timeout" {
   default = 15
   type    = number
+}
+
+variable "throttling_burst_limit" {
+  description = "Default API Gateway burst capacity in requests."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.throttling_burst_limit >= 1 && floor(var.throttling_burst_limit) == var.throttling_burst_limit
+    error_message = "Set throttling_burst_limit to an integer greater than or equal to 1."
+  }
+}
+
+variable "throttling_rate_limit" {
+  description = "Default API Gateway sustained rate in requests per second."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.throttling_rate_limit >= 1
+    error_message = "Set throttling_rate_limit to a number greater than or equal to 1."
+  }
 }

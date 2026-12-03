@@ -7,7 +7,9 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from tests.helpers.utils import generate_jwt_token
 
+from app.dependencies import get_settings
 from app.models.post import Post
+from app.repositories.post_repository import PostRepository
 from app.schemas.post_schema import MAX_TITLE_LENGTH, CreatePost
 from app.services.attachment_service import AttachmentService
 from app.services.publisher_service import PublisherService
@@ -22,6 +24,105 @@ HEADER_EMPTY_BEARER = "Bearer "
 
 
 class TestPostsApi:
+    def test_create_uses_scheduled_publication_date_in_post_path(
+        self, create_post, signing_key, user_dict, test_client
+    ):
+        token, _ = generate_jwt_token(signing_key, user_dict)
+        headers = {"Authorization": f"Bearer {token}"}
+        body = create_post.model_dump(by_alias=True, mode="json")
+        scheduled = datetime.now(UTC) + timedelta(days=14)
+        body.update(title="Scheduled permalink", publishedAt=scheduled.isoformat())
+        response = test_client.post(BASE_URL, json=body, headers=headers)
+        assert response.status_code == status.HTTP_201_CREATED
+
+        post = test_client.get(response.headers["Location"], headers=headers).json()
+        assert post["postPath"] == f"{scheduled:%Y/%m/%d}/scheduled-permalink"
+        assert test_client.get(f"{BASE_URL}/{post['postPath']}").status_code == 404
+
+    def test_draft_schedule_and_first_publication_update_path_then_keep_it(
+        self, create_post, signing_key, user_dict, test_client
+    ):
+        token, _ = generate_jwt_token(signing_key, user_dict)
+        headers = {"Authorization": f"Bearer {token}"}
+        body = create_post.model_dump(by_alias=True, mode="json")
+        body.update(title="Publication permalink", publishedAt=None)
+        response = test_client.post(BASE_URL, json=body, headers=headers)
+        assert response.status_code == status.HTTP_201_CREATED
+        location = response.headers["Location"]
+        draft = test_client.get(location, headers=headers).json()
+        created = datetime.strptime(draft["postPath"].rsplit("/", 1)[0], "%Y/%m/%d")
+        created = created.replace(tzinfo=UTC)
+        assert draft["postPath"] == f"{created:%Y/%m/%d}/publication-permalink"
+
+        scheduled = created + timedelta(days=7)
+        first_publication = created - timedelta(days=6)
+        republication = created - timedelta(days=1)
+        for date, path_date in (
+            (scheduled, scheduled),
+            (first_publication, first_publication),
+            (republication, first_publication),
+        ):
+            updated = test_client.put(
+                location, json={"publishedAt": date.isoformat()}, headers=headers
+            )
+            assert updated.status_code == status.HTTP_204_NO_CONTENT
+            post = test_client.get(location, headers=headers).json()
+            assert post["postPath"] == f"{path_date:%Y/%m/%d}/publication-permalink"
+        assert test_client.get(f"{BASE_URL}/{post['postPath']}").status_code == 200
+
+    @pytest.mark.parametrize("title", ["Atomic duplicate", "Atomic, duplicate!"])
+    def test_create_rejects_uniqueness_conflict_when_indexes_are_stale(
+        self, title, create_post, signing_key, user_dict, test_client, patch_object
+    ):
+        token, _ = generate_jwt_token(signing_key, user_dict)
+        headers = {"Authorization": f"Bearer {token}"}
+        body = create_post.model_dump(by_alias=True, mode="json")
+        body["title"] = "Atomic duplicate"
+        assert test_client.post(BASE_URL, json=body, headers=headers).status_code == 201
+
+        patch_object(PostRepository, "get_post_by_title", return_value=None)
+        patch_object(PostRepository, "get_post_by_post_path", return_value=None)
+        body["title"] = title
+        response = test_client.post(BASE_URL, json=body, headers=headers)
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["message"] == (
+            "There is already a post with this title"
+            if title == "Atomic duplicate"
+            else "There is already a post with this date and slug"
+        )
+
+    def test_rename_and_delete_release_uniqueness_keys(
+        self, create_post, signing_key, user_dict, test_client
+    ):
+        token, _ = generate_jwt_token(signing_key, user_dict)
+        headers = {"Authorization": f"Bearer {token}"}
+        body = create_post.model_dump(by_alias=True, mode="json")
+        body.update(title="Reusable title", publishedAt=None)
+        created = test_client.post(BASE_URL, json=body, headers=headers)
+        assert created.status_code == status.HTTP_201_CREATED
+        location = created.headers["Location"]
+
+        assert (
+            test_client.put(
+                location, json={"title": "Renamed title"}, headers=headers
+            ).status_code
+            == status.HTTP_204_NO_CONTENT
+        )
+        assert (
+            test_client.post(BASE_URL, json=body, headers=headers).status_code
+            == status.HTTP_201_CREATED
+        )
+
+        assert test_client.delete(location, headers=headers).status_code == (
+            status.HTTP_204_NO_CONTENT
+        )
+        body["title"] = "Renamed title"
+        assert (
+            test_client.post(BASE_URL, json=body, headers=headers).status_code
+            == status.HTTP_201_CREATED
+        )
+
     @pytest.fixture
     def create_post(self, make_post) -> CreatePost:
         post = make_post()
@@ -786,6 +887,25 @@ class TestPostsApi:
 
         assert response.status_code == status.HTTP_204_NO_CONTENT
         publish.assert_called_once_with(posts[0].id)
+
+    def test_publishing_without_sftp_returns_service_unavailable(
+        self, patch_object, signing_key, posts, posts_table, test_client, user_dict
+    ):
+        for field in ("ssh_host", "ssh_username", "ssh_root_path"):
+            patch_object(get_settings(), field, None)
+        token, _ = generate_jwt_token(signing_key, user_dict)
+
+        response = test_client.post(
+            f"{BASE_URL}/{posts[0].id}/publish",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert response.json()["message"] == (
+            "Publishing is not configured. Set SSH_HOST, SSH_USERNAME and SSH_ROOT_PATH."
+        )
+        post = posts_table.get_item(Key={"id": posts[0].id})["Item"]
+        assert post.get("publish_status") is None
 
     def test_fail_to_update_post_due_to_empty_body(
         self,

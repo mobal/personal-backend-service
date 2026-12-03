@@ -22,7 +22,7 @@ resource "aws_iam_policy" "lambda_policy" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -40,6 +40,14 @@ resource "aws_iam_policy" "lambda_policy" {
         ]
       },
       {
+        Effect   = "Allow"
+        Action   = "dynamodb:DeleteItem"
+        Resource = aws_dynamodb_table.posts.arn
+        Condition = {
+          "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["post-unique#*"] }
+        }
+      },
+      {
         Effect = "Allow"
         Action = [
           "s3:DeleteObject",
@@ -55,13 +63,14 @@ resource "aws_iam_policy" "lambda_policy" {
           "logs:PutLogEvents"
         ]
         Resource = "${aws_cloudwatch_log_group.lambda.arn}:*"
-      },
+      }
+      ], var.ssh_host != "" ? [
       {
         Effect   = "Allow"
         Action   = "ssm:GetParameter"
         Resource = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssh_password_parameter_name}"
       }
-    ]
+    ] : [])
   })
 }
 

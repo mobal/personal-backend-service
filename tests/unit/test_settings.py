@@ -5,6 +5,17 @@ from app.settings import Settings
 
 
 class TestSettings:
+    def test_production_settings_load_without_sftp(self, monkeypatch):
+        monkeypatch.setenv("STAGE", "production")
+        for name in ("SSH_HOST", "SSH_USERNAME", "SSH_ROOT_PATH", "SSH_KNOWN_HOSTS"):
+            monkeypatch.delenv(name, raising=False)
+
+        settings = Settings()
+
+        assert settings.ssh_host is None
+        assert settings.ssh_username is None
+        assert settings.ssh_root_path is None
+
     @pytest.mark.parametrize("stage", ["prod", "Production"])
     @pytest.mark.parametrize("known_hosts", [None, "", "  "])
     def test_production_requires_ssh_known_hosts(
@@ -41,7 +52,6 @@ class TestSettings:
 
         serialized = settings.model_dump()
 
-        assert "jwt_secret" not in serialized
         assert "ssh_password" not in serialized
         assert "aws_secret_access_key" not in serialized
         assert ssh_password not in repr(settings)

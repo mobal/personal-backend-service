@@ -131,6 +131,7 @@ def delete_post(
             "model": ErrorResponse,
             "description": "The post is a draft or scheduled for the future",
         },
+        503: {"model": ErrorResponse, "description": "Publishing is not configured"},
     },
     summary="Publish a post to the remote blog server",
     description=(

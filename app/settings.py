@@ -23,17 +23,18 @@ class Settings(BaseSettings):
     blog_description: str = "Published articles"
     blog_title: str = "Personal Backend Service"
     blog_url: str | None = None
-    ssh_host: str
+    ssh_host: str | None = None
     ssh_known_hosts: str | None = None
     ssh_password_ssm_param_name: str | None = None
-    ssh_root_path: str
-    ssh_username: str
+    ssh_root_path: str | None = None
+    ssh_username: str | None = None
     stage: str
 
     @model_validator(mode="after")
     def require_production_host_key(self) -> Self:
         if (
-            self.stage.lower() in {"prod", "production"}
+            self.ssh_host
+            and self.stage.lower() in {"prod", "production"}
             and not (self.ssh_known_hosts or "").strip()
         ):
             raise ValueError("SSH_KNOWN_HOSTS is required in production")

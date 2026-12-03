@@ -47,7 +47,7 @@ class AttachmentService:
         post = self._post_service.get_post_by_uuid(post_uuid)
         mime_type = self._get_mime_type(attachment_name)
         attachment_id = str(uuid.uuid4())
-        object_key = f"/{post.post_path}/{attachment_id}-{attachment_name}"
+        object_key = f"{post.post_path}/{attachment_id}-{attachment_name}"
         file_data = self._decode_attachment(base64_data)
 
         self._storage_service.put_object(

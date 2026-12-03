@@ -1,6 +1,10 @@
 # Cognito staging smoke test
 
-Run this procedure after approval for the specific AWS environment and for the API Gateway 401/403 contract change. Record the deployed pool, public client ID, artifact revisions, test time, HTTP statuses and request IDs. Enter credentials only in Managed Login. Exclude callback queries, tokens, credentials and signed download URLs from captures.
+The owner checked a manually obtained access token locally and confirmed that its `aud` matches the blog API. Before rolling out scope enforcement, also verify that tokens from the existing flow carry the expected blog scopes. Check `iss`, `client_id`, `token_use=access`, `jti`, `iat` and `exp` and record only pass or fail.
+
+OAuth redirects stay disabled while there is no browser login client. Use the existing manual token flow and the post-editing app to exercise API operations. The browser-specific steps below apply if a browser client is registered later.
+
+Run this procedure after approval for the specific AWS environment and for the API Gateway 401/403 contract change. Verify the editing client handles gateway responses before deploying protected routes. Record the deployed pool, public client ID, artifact revisions, test time, HTTP statuses and request IDs. Exclude callback queries, tokens, credentials and signed download URLs from captures.
 
 1. In the Cognito console, create or select a reviewed writer, reader and unassigned test account. Assign only the first two to `posts-write` and `posts-read` respectively. Use the registered HTTPS client to complete Authorization Code with S256 PKCE, state and nonce. Use the Terraform audience as the `resource` parameter and request both blog scopes and the standard OIDC scopes for each identity. Confirm administrator-only account creation, initial password setup and TOTP enrollment. Verify a wrong MFA code is rejected and callback parameters are cleared.
 2. Inspect verified access claims locally and record only pass or fail. Expect the exact resource audience and public client ID plus both blog scopes for the writer, the read scope alone for the reader, and no blog scope for the unassigned account. Check that the OIDC scopes are preserved. Repeat with no resource parameter and with an alternate app client to verify those tokens are denied.
