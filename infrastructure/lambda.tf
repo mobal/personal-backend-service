@@ -17,7 +17,7 @@ resource "aws_lambda_function" "fastapi" {
   ]
 
   environment {
-    variables = {
+    variables = merge({
       APP_NAME                    = var.app_name
       ATTACHMENTS_BUCKET_NAME     = aws_s3_bucket.attachments.id
       BLOG_DESCRIPTION            = var.blog_description
@@ -31,13 +31,14 @@ resource "aws_lambda_function" "fastapi" {
       POWERTOOLS_LOGGER_LOG_EVENT = var.powertools_logger_log_event
       POWERTOOLS_SERVICE_NAME     = var.powertools_service_name
       POWERTOOLS_DEBUG            = var.debug
+      STAGE                       = var.stage
+      }, var.ssh_host != "" ? {
       SSH_HOST                    = var.ssh_host
       SSH_KNOWN_HOSTS             = var.ssh_known_hosts
       SSH_PASSWORD_SSM_PARAM_NAME = local.ssh_password_parameter_name
       SSH_ROOT_PATH               = var.ssh_root_path
       SSH_USERNAME                = var.ssh_username
-      STAGE                       = var.stage
-    }
+    } : {})
   }
 
   depends_on = [

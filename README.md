@@ -318,14 +318,14 @@ Configuration values sourced from env vars. AWS credentials are not application 
 | `COGNITO_ISSUER` / `COGNITO_JWKS_URL` | Trusted issuer and JWKS URL from the environment’s pool |
 | `COGNITO_CLIENT_ID` | Public app client ID for the blog API |
 | `COGNITO_RESOURCE_AUDIENCE` | Expected resource URI (defaults to `https://{stage}-{app_name}`) |
-| `SSH_HOST` / `SSH_USERNAME` / `SSH_ROOT_PATH` | SFTP publish target |
-| `SSH_KNOWN_HOSTS` | `blog.example.com ssh-ed25519 AAAA...` (required for production) |
+| `SSH_HOST` / `SSH_USERNAME` / `SSH_ROOT_PATH` | Optional SFTP publish target |
+| `SSH_KNOWN_HOSTS` | `blog.example.com ssh-ed25519 AAAA...` (required when SFTP is configured in production) |
 | `SSH_PASSWORD_SSM_PARAM_NAME` | `/dev/personal-backend-service/ssh/password` |
 | `STAGE` | dev |
 
-Set the production Terragrunt input `ssh_known_hosts` to the publish target's verified public host key in OpenSSH `known_hosts` format. Obtain the key from the server administrator or compare its fingerprint with the one shown in the server console. For `prod` and `production`, both the infrastructure plan and application startup require this input. Other stages allow it to be empty, which disables SFTP host verification.
+Set the production Terragrunt input `ssh_known_hosts` to the publish target's verified public host key in OpenSSH `known_hosts` format. Obtain the key from the server administrator or compare its fingerprint with the one shown in the server console. For `prod` and `production`, when an SFTP host is configured, both the infrastructure plan and application startup require this input. Other stages allow it to be empty, which disables SFTP host verification.
 
-Provision the SFTP password as an SSM Parameter Store `SecureString` at the configured parameter name outside Terraform, using the AWS managed `aws/ssm` key. Lambda receives only the parameter name for the password; do not put the password in `.tfvars` or Lambda environment variables. The Lambda role can read only that parameter (plus the JWT parameter). If you use a customer-managed KMS key, grant `kms:Decrypt` on that exact key and allow the Lambda role in its key policy. After deploying the migration, rotate the SFTP account password and update the parameter to invalidate the credential that may remain in older Terraform state snapshots. Password lookups are cached for at most 60 seconds per warm Lambda process.
+Provision the SFTP password as an SSM Parameter Store `SecureString` at the configured parameter name outside Terraform, using the AWS managed `aws/ssm` key. Lambda receives only the parameter name for the password; do not put the password in `.tfvars` or Lambda environment variables. When an SFTP host is configured, the Lambda role can read only that SSM parameter. The default name is `/{stage}/{app_name}/ssh/password` and the Terraform input `ssh_password_ssm_param_name` overrides it. If you use a customer-managed KMS key, grant `kms:Decrypt` on that exact key and allow the Lambda role in its key policy. After deploying the migration, rotate the SFTP account password and update the parameter to invalidate the credential that may remain in older Terraform state snapshots. Password lookups are cached for at most 60 seconds per warm Lambda process. For deployments without SFTP, leave the SSH settings unset. The publish endpoint returns 503 with an explicit configuration message.
 
 ---
 

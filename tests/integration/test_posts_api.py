@@ -7,6 +7,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from tests.helpers.utils import generate_jwt_token
 
+from app.dependencies import get_settings
 from app.models.post import Post
 from app.schemas.post_schema import MAX_TITLE_LENGTH, CreatePost
 from app.services.attachment_service import AttachmentService
@@ -774,6 +775,25 @@ class TestPostsApi:
 
         assert response.status_code == status.HTTP_204_NO_CONTENT
         publish.assert_called_once_with(posts[0].id)
+
+    def test_publishing_without_sftp_returns_service_unavailable(
+        self, patch_object, signing_key, posts, posts_table, test_client, user_dict
+    ):
+        for field in ("ssh_host", "ssh_username", "ssh_root_path"):
+            patch_object(get_settings(), field, None)
+        token, _ = generate_jwt_token(signing_key, user_dict)
+
+        response = test_client.post(
+            f"{BASE_URL}/{posts[0].id}/publish",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert response.json()["message"] == (
+            "Publishing is not configured. Set SSH_HOST, SSH_USERNAME and SSH_ROOT_PATH."
+        )
+        post = posts_table.get_item(Key={"id": posts[0].id})["Item"]
+        assert post.get("publish_status") is None
 
     def test_fail_to_update_post_due_to_empty_body(
         self,

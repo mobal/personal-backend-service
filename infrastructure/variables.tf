@@ -74,27 +74,36 @@ variable "blog_description" {
 }
 
 variable "ssh_host" {
-  type = string
+  type    = string
+  default = ""
 }
 
 variable "ssh_known_hosts" {
   default     = ""
-  description = "Verified SSH host keys of ssh_host in OpenSSH known_hosts format. Required in production."
+  description = "Verified SSH host keys in OpenSSH known_hosts format. Required when SFTP is configured in production."
   type        = string
   nullable    = false
 
   validation {
-    condition     = !local.is_production || trimspace(var.ssh_known_hosts) != ""
+    condition     = !local.is_production || var.ssh_host == "" || trimspace(var.ssh_known_hosts) != ""
     error_message = "Set ssh_known_hosts to the verified SFTP host key in production."
   }
 }
 
 variable "ssh_root_path" {
-  type = string
+  type    = string
+  default = ""
 }
 
 variable "ssh_username" {
-  type = string
+  type    = string
+  default = ""
+}
+
+variable "ssh_password_ssm_param_name" {
+  description = "Optional SFTP password parameter override. Defaults to /{stage}/{app_name}/ssh/password."
+  type        = string
+  default     = ""
 }
 
 variable "powertools_log_level" {

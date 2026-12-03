@@ -46,3 +46,11 @@ class PostNotPublishableException(HTTPException):
 class PublishException(HTTPException):
     def __init__(self, detail: Any = None) -> None:
         super().__init__(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail)
+
+
+class PublishingNotConfigured(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Publishing is not configured. Set SSH_HOST, SSH_USERNAME and SSH_ROOT_PATH.",
+        )
