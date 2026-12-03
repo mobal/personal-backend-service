@@ -34,14 +34,14 @@ OPENAPI_TAGS = [
         "name": "posts",
         "description": (
             "Markdown blog posts. Read endpoints are public; create, update "
-            "and delete require posts:write."
+            "and delete require posts-write group membership."
         ),
     },
     {
         "name": "attachments",
         "description": (
             "Attachments nested under a post (`/posts/{postUuid}/attachments`). "
-            "Adding an attachment requires posts:write."
+            "Adding an attachment requires posts-write group membership."
         ),
     },
     {
@@ -63,16 +63,16 @@ app = FastAPI(
         "## API conventions\n\n"
         "- All routes use the `/api/v1` prefix.\n"
         "- Request and response bodies use camelCase JSON.\n"
-        "- Protected operations require a Cognito access token for this API.\n"
+        "- Protected operations require a Cognito access token issued to this API's app client.\n"
         "- Tokens must be sent as `Authorization: Bearer <token>`.\n"
         "- FastAPI errors use `{status, id, message}`.\n"
         "- Validation errors additionally include an `errors` array.\n"
         "- FastAPI responses include an `X-Correlation-ID` header.\n\n"
         "## Authentication\n\n"
         "Reading published content is public. Creating, updating, publishing, "
-        "uploading attachments, and deleting content require the resource-specific "
-        "`posts:write` scope. Drafts, scheduled posts and their attachments "
-        "require `posts:read` or `posts:write`. "
+        "uploading attachments, and deleting content require a token whose "
+        "`cognito:groups` claim contains `posts-write`. Drafts, scheduled posts "
+        "and their attachments require `posts-read` or `posts-write`. "
         "API Gateway may return its own 401 or 403 for a mutation before FastAPI runs."
     ),
     version="1.0.0",

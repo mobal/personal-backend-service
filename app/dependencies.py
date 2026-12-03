@@ -8,7 +8,11 @@ from fastapi.security.http import HTTPAuthorizationCredentials
 from starlette.routing import compile_path
 
 from app.jwt_bearer import JWTBearer
-from app.models.auth import CognitoAccessToken
+from app.models.auth import (
+    POSTS_READ_GROUP,
+    POSTS_WRITE_GROUP,
+    CognitoAccessToken,
+)
 from app.repositories.post_repository import PostRepository
 from app.services.attachment_service import AttachmentService
 from app.services.post_service import PostService
@@ -99,7 +103,9 @@ _bearer_security = HTTPBearer(
     auto_error=False,
     bearerFormat="JWT",
     description=(
-        "Cognito access token (RS256) for this API. Mutations require the resource-specific posts:write scope. Private reads require posts:read or posts:write."
+        "Cognito access token (RS256) issued to this API's app client. Mutations "
+        "require membership in the posts-write group. Private reads require "
+        "posts-read or posts-write."
     ),
 )
 
@@ -139,16 +145,14 @@ def get_optional_jwt_bearer(
 
 def can_read_private(
     token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
-    settings: Annotated[Settings, Depends(get_settings)],
 ) -> bool:
-    if token is None:
-        return False
+    return token is not None and token.in_any_group(POSTS_READ_GROUP, POSTS_WRITE_GROUP)
 
-    scopes = token.scope.split(" ")
-    return any(
-        f"{settings.cognito_audience}/{name}" in scopes
-        for name in ("posts:read", "posts:write")
-    )
+
+# Identity claims that must be identical in the bearer and in the claims API
+# Gateway forwards. API Gateway passes every claim as a string (lists become
+# "[a b]"), so only scalar claims are compared, as strings.
+_GATEWAY_IDENTITY_CLAIMS = ("sub", "jti", "iss", "client_id", "token_use")
 
 
 def require_write_access(
@@ -156,8 +160,7 @@ def require_write_access(
     token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
-    scope = f"{settings.cognito_audience}/posts:write"
-    if scope not in token.scope.split(" "):
+    if not token.in_any_group(POSTS_WRITE_GROUP):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
 
     if settings.api_gateway_id is None and "aws.event" not in request.scope:
@@ -168,12 +171,15 @@ def require_write_access(
     try:
         event = request.scope["aws.event"]
         context = event["requestContext"]
-        authorizer = context["authorizer"]["jwt"]
-        claims = CognitoAccessToken.model_validate(authorizer["claims"])
-        scopes = authorizer["scopes"]
+        gateway_claims = context["authorizer"]["jwt"]["claims"]
         route_key = context["routeKey"]
         method, path = route_key.split(" ", 1)
         route_pattern, _, _ = compile_path(path)
+        bearer_claims = token.model_dump()
+        claims_match = all(
+            str(gateway_claims[name]) == str(bearer_claims[name])
+            for name in _GATEWAY_IDENTITY_CLAIMS
+        )
     except AssertionError, AttributeError, KeyError, TypeError, ValueError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not authenticated") from None
 
@@ -184,8 +190,6 @@ def require_write_access(
         or event.get("routeKey") != route_key
         or method != request.method
         or route_pattern.fullmatch(request.url.path) is None
-        or claims != token
-        or not isinstance(scopes, list)
-        or scope not in scopes
+        or not claims_match
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not authenticated")

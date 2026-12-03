@@ -79,7 +79,7 @@ class TestJWTAuth:
         assert submitted_token not in caplog.text
 
     @pytest.mark.parametrize(
-        "claim", ["exp", "iat", "sub", "iss", "aud", "jti", "client_id", "token_use"]
+        "claim", ["exp", "iat", "sub", "iss", "jti", "client_id", "token_use"]
     )
     def test_fail_to_authorize_request_when_required_claim_is_missing(
         self,
@@ -238,7 +238,6 @@ class TestJWTAuth:
     ):
         now = datetime.now(UTC)
         expired_token = CognitoAccessToken(
-            aud=Settings().jwt_audience,
             jti="expired-token",
             exp=int((now - timedelta(days=365)).timestamp()),
             iat=int(now.timestamp()),
@@ -273,7 +272,6 @@ class TestJWTAuth:
         {"iss": "https://other.example.test"},
         {"client_id": "other"},
         {"token_use": "id"},
-        {"aud": "other-api"},
         {"iat": 4102444800},
     ],
 )
@@ -398,30 +396,35 @@ def test_tampered_signature_is_rejected(valid_request, jwt_bearer):
     assert error.value.status_code == 403
 
 
-@pytest.mark.parametrize("configured_audience", [None, "https://api.example.test"])
-def test_access_token_must_target_the_blog(
-    settings, jwt_token, signing_key, configured_audience
+@pytest.mark.parametrize(
+    "aud", [None, "https://test-personal-backend-service", "https://other.example.test"]
+)
+def test_audience_is_not_part_of_the_cognito_contract(
+    settings, jwt_token, signing_key, aud
 ):
-    settings.cognito_resource_audience = configured_audience
-    verifier = JWTBearer(settings)
-    claims = jwt_token.model_dump(by_alias=True, exclude_none=True)
+    # Cognito binds access tokens to the app client (client_id); aud only shows up
+    # with a resource binding and must neither be required nor matched.
+    claims = jwt_token.model_dump(exclude_none=True)
+    if aud is not None:
+        claims["aud"] = aud
+    signed = jwt.encode(
+        claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+    )
+    verified = JWTBearer(settings)(Mock(headers={"Authorization": f"Bearer {signed}"}))
+    assert verified is not None
+    assert verified.sub == jwt_token.sub
 
-    def verify():
-        signed = jwt.encode(
-            claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
-        )
-        return verifier(Mock(headers={"Authorization": f"Bearer {signed}"}))
 
-    claims.pop("aud", None)
-    with pytest.raises(HTTPException) as error:
-        verify()
-    assert error.value.status_code == 403
-    claims["aud"] = "https://other.example.test"
-    with pytest.raises(HTTPException) as error:
-        verify()
-    assert error.value.status_code == 403
-    claims["aud"] = configured_audience or settings.jwt_audience
-    assert verify().sub == jwt_token.sub
+def test_groups_are_read_from_the_cognito_claim(settings, jwt_token, signing_key):
+    claims = jwt_token.model_dump() | {"cognito:groups": ["posts-read", "other"]}
+    signed = jwt.encode(
+        claims, signing_key, algorithm="RS256", headers={"kid": "fixture"}
+    )
+    verified = JWTBearer(settings)(Mock(headers={"Authorization": f"Bearer {signed}"}))
+    assert verified is not None
+    assert verified.groups == ["posts-read", "other"]
+    assert verified.in_any_group("posts-read")
+    assert not verified.in_any_group("posts-write")
 
 
 def test_legacy_timestamp_and_subject_formats_remain_accepted(

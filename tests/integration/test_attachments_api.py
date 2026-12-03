@@ -166,19 +166,19 @@ class TestAttachmentsApi:
     @pytest.mark.parametrize(
         "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
     )
-    @pytest.mark.parametrize("scope", ["posts:read", "posts:write"])
+    @pytest.mark.parametrize("group", ["posts-read", "posts-write"])
     def test_authenticated_reads_return_the_attachments_of_an_unpublished_post(
         self,
         signing_key,
         test_client: TestClient,
         unpublished_post_with_attachment: Post,
         user_dict: dict[str, str | None],
-        scope: str,
+        group: str,
     ):
         post = unpublished_post_with_attachment
         attachment_id = post.attachments[0].id
         base = f"/api/v1/posts/{post.id}/attachments"
-        jwt_token, _ = generate_jwt_token(signing_key, user_dict, scopes=(scope,))
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict, groups=(group,))
         headers = {"Authorization": f"Bearer {jwt_token}"}
 
         listing = test_client.get(base, headers=headers)
@@ -196,7 +196,7 @@ class TestAttachmentsApi:
         "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
     )
     @pytest.mark.parametrize("with_bearer", [False, True])
-    def test_private_attachments_are_hidden_without_a_blog_scope(
+    def test_private_attachments_are_hidden_without_a_blog_group(
         self,
         test_client: TestClient,
         unpublished_post_with_attachment: Post,
@@ -210,7 +210,7 @@ class TestAttachmentsApi:
 
         headers = {}
         if with_bearer:
-            token, _ = generate_jwt_token(signing_key, user_dict, scopes=())
+            token, _ = generate_jwt_token(signing_key, user_dict, groups=())
             headers["Authorization"] = f"Bearer {token}"
         responses = [
             test_client.get(path, headers=headers, follow_redirects=False)
@@ -226,12 +226,12 @@ class TestAttachmentsApi:
     @pytest.mark.parametrize(
         "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
     )
-    def test_wrong_audience_cannot_access_unpublished_content(
+    def test_wrong_client_cannot_access_unpublished_content(
         self, unpublished_post_with_attachment, signing_key, user_dict, test_client
     ):
         post = unpublished_post_with_attachment
         token, _ = generate_jwt_token(
-            signing_key, user_dict, audience="https://other.example.test"
+            signing_key, user_dict, claims={"client_id": "other-client"}
         )
         headers = {"Authorization": f"Bearer {token}"}
         base = f"/api/v1/posts/{post.id}"

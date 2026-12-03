@@ -11,8 +11,8 @@ def generate_jwt_token(
     user_dict: dict[str, str | None],
     exp: int = 1,
     *,
-    audience: str | None = None,
-    scopes: tuple[str, ...] = ("posts:write",),
+    groups: tuple[str, ...] = ("posts-write",),
+    claims: dict | None = None,
 ) -> tuple[str, str]:
     settings = Settings()
     iat = datetime.now(UTC)
@@ -26,13 +26,11 @@ def generate_jwt_token(
                 "iss": settings.cognito_issuer,
                 "token_use": "access",
                 "client_id": settings.cognito_client_id,
-                "aud": audience or settings.jwt_audience,
                 "jti": token_id,
                 "sub": user_dict["id"],
-                "scope": " ".join(
-                    f"{settings.cognito_audience}/{name}" for name in scopes
-                ),
-            },
+                "cognito:groups": list(groups),
+            }
+            | (claims or {}),
             signing_key,
             algorithm="RS256",
             headers={"kid": "fixture"},

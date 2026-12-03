@@ -22,11 +22,11 @@ POST_ID = "bfea30df-3aa2-4c99-ba30-45d7e337911d"
         ("POST", f"{POSTS}/{POST_ID}/attachments"),
     ],
 )
-@pytest.mark.parametrize("scopes", [("posts:read",), (), ("posts:write-extra",)])
-def test_mutations_require_exact_write_scope(
-    test_client, signing_key, user_dict, method, path, scopes
+@pytest.mark.parametrize("groups", [("posts-read",), (), ("posts-write-extra",)])
+def test_mutations_require_the_writer_group(
+    test_client, signing_key, user_dict, method, path, groups
 ):
-    token, _ = generate_jwt_token(signing_key, user_dict, scopes=scopes)
+    token, _ = generate_jwt_token(signing_key, user_dict, groups=groups)
     response = test_client.request(
         method, path, json={}, headers={"Authorization": f"Bearer {token}"}
     )
@@ -44,7 +44,7 @@ def test_mutations_require_exact_write_scope(
         ("no-context", 403),
         ("wrong-context-claims", 403),
         ("no-token", 403),
-        ("read-token", 403),
+        ("reader-token", 403),
         ("wrong-client", 403),
     ],
 )
@@ -72,8 +72,8 @@ def test_lambda_mutation_requires_authorized_route_and_matching_bearer(
         gateway_id = "other-gateway"
     elif scenario == "wrong-context-claims":
         claims["sub"] = "different-subject"
-    elif scenario == "read-token":
-        bearer, _ = generate_jwt_token(signing_key, user_dict, scopes=("posts:read",))
+    elif scenario == "reader-token":
+        bearer, _ = generate_jwt_token(signing_key, user_dict, groups=("posts-read",))
     elif scenario == "wrong-client":
         claims["client_id"] = "other-client"
         bearer = jwt.encode(
@@ -88,8 +88,13 @@ def test_lambda_mutation_requires_authorized_route_and_matching_bearer(
     if scenario != "no-context":
         context["authorizer"] = {
             "jwt": {
-                "claims": {name: str(value) for name, value in claims.items()},
-                "scopes": [f"{settings.cognito_audience}/posts:write"],
+                # API Gateway forwards every claim as a string; lists as "[a b]".
+                "claims": {
+                    name: f"[{' '.join(value)}]"
+                    if isinstance(value, list)
+                    else str(value)
+                    for name, value in claims.items()
+                },
             }
         }
     event = {"version": "2.0", "routeKey": route_key, "requestContext": context}

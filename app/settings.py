@@ -1,10 +1,9 @@
-from functools import cached_property
 from typing import Self
 from urllib.parse import urlsplit
 
 from aws_lambda_powertools.utilities import parameters
 from dotenv import load_dotenv
-from pydantic import Field, computed_field, model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
 load_dotenv()
@@ -15,7 +14,6 @@ class Settings(BaseSettings):
     cognito_issuer: str
     cognito_jwks_url: str
     cognito_client_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
-    cognito_resource_audience: str | None = None
     debug: bool = False
     app_name: str
     attachments_bucket_name: str
@@ -61,15 +59,6 @@ class Settings(BaseSettings):
                 raise ValueError("Invalid Cognito identity endpoint")
             _ = url.port  # Validate the configured port during startup.
         return self
-
-    @property
-    def cognito_audience(self) -> str:
-        return self.cognito_resource_audience or self.jwt_audience
-
-    @computed_field
-    @cached_property
-    def jwt_audience(self) -> str:
-        return f"https://{self.stage}-{self.app_name}"
 
     @property
     def _ssh_password_parameter_name(self) -> str:

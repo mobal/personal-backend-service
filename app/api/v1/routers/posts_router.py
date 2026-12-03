@@ -71,7 +71,7 @@ POST_UUID = Path(
     summary="Create a new post",
     description=(
         "The content is stored as Markdown and rendered to HTML when read. "
-        "Requires a posts:write scope. Returns 409 when a post with the same title "
+        "Requires posts-write group membership. Returns 409 when a post with the same title "
         "already exists. On success the response body is empty and the new "
         "post is addressed in the `Location` header."
     ),
@@ -104,7 +104,7 @@ def create_post(
         "read path while the item is kept in the table. Afterwards the "
         "attachment files in S3 and the published file on the blog server are "
         "removed on a best-effort basis: a failure there is logged and does "
-        "not fail the request. Requires a posts:write scope."
+        "not fail the request. Requires posts-write group membership."
     ),
     response_description="Deleted — no content",
 )
@@ -137,7 +137,7 @@ def delete_post(
     description=(
         "Writes the raw Markdown to the configured remote blog server. The "
         "post needs a publication timestamp in the past; drafts and scheduled "
-        "posts are rejected with 409. Requires a posts:write scope."
+        "posts are rejected with 409. Requires posts-write group membership."
     ),
     response_description="Published — no content",
 )
@@ -242,7 +242,7 @@ def get_by_post_path(
     },
     summary="Get a single post by UUID",
     description=(
-        "Returns one published post. With a posts:read or posts:write scope it also returns drafts "
+        "Returns one published post. For posts-read or posts-write group members it also returns drafts "
         "and scheduled posts, so the `Location` of a new post can be read "
         "back; credentials that are sent must be valid, otherwise the request "
         "fails with 403. Soft-deleted posts are never returned."
@@ -295,7 +295,7 @@ def get_posts(
     summary="Update an existing post",
     description=(
         "Partial update: only the fields present in the body are replaced, "
-        "all fields are optional. Requires a posts:write scope."
+        "all fields are optional. Requires posts-write group membership."
     ),
     response_description="Updated — no content",
 )

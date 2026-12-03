@@ -1,7 +1,6 @@
 """Prepare and clean up short-lived, Compose-only Bruno test tokens."""
 
 import json
-import os
 import sys
 import time
 from uuid import uuid4
@@ -15,8 +14,6 @@ from scripts.cognito_emulator import (
     fixture_issuer,
 )
 
-from app.cognito_token_generation import handler
-
 
 def delete_users(cognito, pool_id: str, usernames: list[str]) -> None:
     for username in usernames:
@@ -29,8 +26,6 @@ def delete_users(cognito, pool_id: str, usernames: list[str]) -> None:
 def prepare_session(cognito) -> dict:
     pool_id, client_id = configure_pool(cognito)
     private_key = SIGNING_KEY.read_bytes()
-    audience = f"https://{os.environ['STAGE']}-{os.environ['APP_NAME']}"
-    os.environ["COGNITO_RESOURCE_AUDIENCE"] = audience
     usernames = []
 
     def make_claims(group: str) -> dict:
@@ -45,30 +40,9 @@ def prepare_session(cognito) -> dict:
         groups = cognito.admin_list_groups_for_user(
             UserPoolId=pool_id, Username=username
         )["Groups"]
-        requested_scopes = [
-            "openid",
-            f"{audience}/posts:read",
-            f"{audience}/posts:write",
-        ]
-        event = handler(
-            {
-                "version": "2",
-                "request": {
-                    "scopes": requested_scopes,
-                    "groupConfiguration": {
-                        "groupsToOverride": [item["GroupName"] for item in groups]
-                    },
-                },
-            },
-            None,
-        )
-        suppressed = event["response"]["claimsAndScopeOverrideDetails"][
-            "accessTokenGeneration"
-        ]["scopesToSuppress"]
         now = int(time.time())
         return {
             "iss": fixture_issuer(cognito, pool_id),
-            "aud": audience,
             "client_id": client_id,
             "token_use": "access",
             "sub": next(
@@ -77,9 +51,8 @@ def prepare_session(cognito) -> dict:
             "jti": str(uuid4()),
             "iat": now,
             "exp": now + 900,
-            "scope": " ".join(
-                scope for scope in requested_scopes if scope not in suppressed
-            ),
+            # Cognito puts the user's current group membership in access tokens.
+            "cognito:groups": [item["GroupName"] for item in groups],
         }
 
     def sign(claims: dict, **overrides) -> str:

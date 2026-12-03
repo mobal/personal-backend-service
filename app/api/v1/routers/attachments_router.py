@@ -38,7 +38,7 @@ ERROR_RESPONSE_VALIDATION_FAILED = {
 }
 
 OPTIONAL_JWT = (
-    "Reads are public for published posts; with a posts:read or posts:write scope they also work for "
+    "Reads are public for published posts; for posts-read or posts-write group members they also work for "
     "drafts and scheduled posts. Credentials that are sent must be valid, "
     "otherwise the request fails with 403."
 )
@@ -66,7 +66,7 @@ ATTACHMENT_UUID = Path(
         f"Uploads a file (base64-encoded, up to {MAX_ATTACHMENT_SIZE_MB} MB) to S3 "
         "and links it to "
         "the post. The MIME type is guessed from the file extension. Requires "
-        "a posts:write scope. On success the response body is empty and the new "
+        "membership in the posts-write group. On success the response body is empty and the new "
         "attachment is addressed in the `Location` header."
     ),
     response_description="Created — the response body is empty; the new "

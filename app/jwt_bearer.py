@@ -92,13 +92,15 @@ class JWTBearer:
             if header.get("alg") != "RS256" or not isinstance(kid, str) or not kid:
                 raise ValueError("Invalid signing header")
             key = get_jwks_client(self._settings.cognito_jwks_url).get_signing_key(kid)
+            # Cognito ties access tokens to an app client via client_id (checked
+            # below); aud only appears with a resource binding, so it is ignored.
             claims = jwt.decode(
                 token,
                 key,
                 algorithms=["RS256"],
                 issuer=self._settings.cognito_issuer,
-                audience=self._settings.cognito_audience,
                 options={
+                    "verify_aud": False,
                     "require": [
                         "iss",
                         "exp",
@@ -107,7 +109,7 @@ class JWTBearer:
                         "jti",
                         "client_id",
                         "token_use",
-                    ]
+                    ],
                 },
             )
             payload = CognitoAccessToken.model_validate(claims)

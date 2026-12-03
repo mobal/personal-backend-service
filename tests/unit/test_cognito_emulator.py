@@ -57,7 +57,6 @@ def test_interleaved_bruno_runs_use_separate_users(monkeypatch, tmp_path, rsa_ke
         )
     )
     monkeypatch.setattr(bruno_session, "SIGNING_KEY", key_file)
-    monkeypatch.delenv("COGNITO_RESOURCE_AUDIENCE", raising=False)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, second = pool.map(bruno_session.prepare_session, (cognito, cognito))
@@ -66,21 +65,10 @@ def test_interleaved_bruno_runs_use_separate_users(monkeypatch, tmp_path, rsa_ke
     bruno_session.delete_users(cognito, first["poolId"], first["usernames"])
     assert set(users) == set(second["usernames"])
 
-    def scopes(token):
-        claims = jwt.decode(
-            token,
-            rsa_key.public_key(),
-            algorithms=["RS256"],
-            options={"verify_aud": False},
-        )
-        return claims["scope"].split()
+    def groups(token):
+        claims = jwt.decode(token, rsa_key.public_key(), algorithms=["RS256"])
+        assert "aud" not in claims
+        return claims["cognito:groups"]
 
-    assert scopes(second["readerToken"]) == [
-        "openid",
-        "https://test-personal-backend-service/posts:read",
-    ]
-    assert scopes(second["accessToken"]) == [
-        "openid",
-        "https://test-personal-backend-service/posts:read",
-        "https://test-personal-backend-service/posts:write",
-    ]
+    assert groups(second["readerToken"]) == ["posts-read"]
+    assert groups(second["accessToken"]) == ["posts-write"]

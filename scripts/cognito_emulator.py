@@ -80,7 +80,7 @@ def fixture_issuer(cognito, pool_id: str) -> str:
 
 
 def publish_test_jwks() -> str:
-    # shortcut: Hosted Login and resource-bound tokens need a real Cognito smoke test.
+    # shortcut: Hosted Login needs a real Cognito smoke test.
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     fd = os.open(
         SIGNING_KEY, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, 0o600
