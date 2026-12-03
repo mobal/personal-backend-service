@@ -109,9 +109,7 @@ def test_identity_endpoints_reject_whitespace(monkeypatch, endpoint):
 @pytest.mark.parametrize(
     "endpoint", ["https://127.0.0.1:9297", "https://localhost:10397"]
 )
-def test_unbound_sdk_tokens_are_limited_to_the_loopback_e2e_emulator(
-    monkeypatch, endpoint
-):
+def test_local_tokens_also_require_the_blog_audience(monkeypatch, endpoint):
     issuer = f"{endpoint}/eu-central-1_fixture"
     monkeypatch.setenv("COGNITO_ISSUER", issuer)
     monkeypatch.setenv("COGNITO_JWKS_URL", f"{issuer}/.well-known/jwks.json")
@@ -119,7 +117,7 @@ def test_unbound_sdk_tokens_are_limited_to_the_loopback_e2e_emulator(
     assert Settings().cognito_audience == Settings().jwt_audience
 
     monkeypatch.setenv("STAGE", "e2e")
-    assert Settings().cognito_audience is None
+    assert Settings().cognito_audience == Settings().jwt_audience
 
     monkeypatch.setenv("COGNITO_JWKS_URL", "https://other.example.test/jwks.json")
     assert Settings().cognito_audience == Settings().jwt_audience

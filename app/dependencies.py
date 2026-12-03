@@ -2,9 +2,10 @@ from functools import lru_cache
 from typing import Annotated, Any
 
 import boto3
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer
 from fastapi.security.http import HTTPAuthorizationCredentials
+from starlette.routing import compile_path
 
 from app.jwt_bearer import JWTBearer
 from app.models.auth import CognitoAccessToken
@@ -98,7 +99,7 @@ _bearer_security = HTTPBearer(
     auto_error=False,
     bearerFormat="JWT",
     description=(
-        "Cognito access token (RS256) for this service, sent as `Authorization: Bearer <token>`."
+        "Cognito access token (RS256) for this API. Mutations require the resource-specific posts:write scope. Private reads require posts:read or posts:write."
     ),
 )
 
@@ -134,3 +135,57 @@ def get_optional_jwt_bearer(
     if request.headers.get("Authorization") is None:
         return None
     return get_jwt_bearer(request, settings, _security)
+
+
+def can_read_private(
+    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> bool:
+    if token is None:
+        return False
+
+    scopes = token.scope.split(" ")
+    return any(
+        f"{settings.cognito_audience}/{name}" in scopes
+        for name in ("posts:read", "posts:write")
+    )
+
+
+def require_write_access(
+    request: Request,
+    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    scope = f"{settings.cognito_audience}/posts:write"
+    if scope not in token.scope.split(" "):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
+
+    if settings.api_gateway_id is None and "aws.event" not in request.scope:
+        return
+
+    # A Lambda Invoke caller can supply its own event. The context must match
+    # the signed bearer above and the protected route that FastAPI resolved.
+    try:
+        event = request.scope["aws.event"]
+        context = event["requestContext"]
+        authorizer = context["authorizer"]["jwt"]
+        claims = CognitoAccessToken.model_validate(authorizer["claims"])
+        scopes = authorizer["scopes"]
+        route_key = context["routeKey"]
+        method, path = route_key.split(" ", 1)
+        route_pattern, _, _ = compile_path(path)
+    except AssertionError, AttributeError, KeyError, TypeError, ValueError:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not authenticated") from None
+
+    if (
+        event.get("version") != "2.0"
+        or settings.api_gateway_id is None
+        or context.get("apiId") != settings.api_gateway_id
+        or event.get("routeKey") != route_key
+        or method != request.method
+        or route_pattern.fullmatch(request.url.path) is None
+        or claims != token
+        or not isinstance(scopes, list)
+        or scope not in scopes
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not authenticated")

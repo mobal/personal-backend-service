@@ -5,11 +5,10 @@ from fastapi import APIRouter, Depends, Path, Response, status
 from fastapi.responses import RedirectResponse
 
 from app.dependencies import (
+    can_read_private,
     get_attachment_service,
-    get_jwt_bearer,
-    get_optional_jwt_bearer,
+    require_write_access,
 )
-from app.models.auth import CognitoAccessToken
 from app.models.response import (
     Attachment as AttachmentResponse,
     ErrorResponse,
@@ -39,7 +38,7 @@ ERROR_RESPONSE_VALIDATION_FAILED = {
 }
 
 OPTIONAL_JWT = (
-    "Reads are public for published posts; with a valid JWT they also work for "
+    "Reads are public for published posts; with a posts:read or posts:write scope they also work for "
     "drafts and scheduled posts. Credentials that are sent must be valid, "
     "otherwise the request fails with 403."
 )
@@ -67,7 +66,7 @@ ATTACHMENT_UUID = Path(
         f"Uploads a file (base64-encoded, up to {MAX_ATTACHMENT_SIZE_MB} MB) to S3 "
         "and links it to "
         "the post. The MIME type is guessed from the file extension. Requires "
-        "a valid JWT. On success the response body is empty and the new "
+        "a posts:write scope. On success the response body is empty and the new "
         "attachment is addressed in the `Location` header."
     ),
     response_description="Created — the response body is empty; the new "
@@ -77,7 +76,7 @@ def add_attachment(
     create_attachment: CreateAttachment,
     post_uuid: Annotated[str, POST_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
+    _write_access: Annotated[None, Depends(require_write_access)],
 ):
     attachment = attachment_service.add_attachment(
         post_uuid,
@@ -114,10 +113,10 @@ def get_attachment_by_uuid(
     post_uuid: Annotated[str, POST_UUID],
     attachment_uuid: Annotated[str, ATTACHMENT_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
+    include_unpublished: Annotated[bool, Depends(can_read_private)],
 ) -> AttachmentResponse:
     return attachment_service.get_attachment_by_id(
-        post_uuid, attachment_uuid, include_unpublished=token is not None
+        post_uuid, attachment_uuid, include_unpublished=include_unpublished
     )
 
 
@@ -140,11 +139,11 @@ def download_attachment(
     post_uuid: Annotated[str, POST_UUID],
     attachment_uuid: Annotated[str, ATTACHMENT_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
+    include_unpublished: Annotated[bool, Depends(can_read_private)],
 ) -> RedirectResponse:
     return RedirectResponse(
         url=attachment_service.get_attachment_download_url(
-            post_uuid, attachment_uuid, include_unpublished=token is not None
+            post_uuid, attachment_uuid, include_unpublished=include_unpublished
         ),
         status_code=status.HTTP_302_FOUND,
         headers={"Cache-Control": "no-store"},
@@ -168,8 +167,8 @@ def download_attachment(
 def get_attachments(
     post_uuid: Annotated[str, POST_UUID],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
-    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
+    include_unpublished: Annotated[bool, Depends(can_read_private)],
 ) -> list[AttachmentResponse]:
     return attachment_service.get_attachments(
-        post_uuid, include_unpublished=token is not None
+        post_uuid, include_unpublished=include_unpublished
     )

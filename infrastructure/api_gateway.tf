@@ -30,3 +30,32 @@ resource "aws_lambda_permission" "apigw" {
   source_arn    = "${aws_apigatewayv2_api.http_api.execution_arn}/*/*"
   statement_id  = "AllowExecutionFromAPIGateway"
 }
+
+resource "aws_apigatewayv2_authorizer" "blog_writer" {
+  api_id           = aws_apigatewayv2_api.http_api.id
+  authorizer_type  = "JWT"
+  name             = "cognito-blog-writer"
+  identity_sources = ["$request.header.Authorization"]
+
+  jwt_configuration {
+    issuer   = local.cognito_issuer
+    audience = [local.resource_audience]
+  }
+}
+
+resource "aws_apigatewayv2_route" "write" {
+  for_each = toset([
+    "POST /api/v1/posts",
+    "PUT /api/v1/posts/{uuid}",
+    "DELETE /api/v1/posts/{uuid}",
+    "POST /api/v1/posts/{uuid}/publish",
+    "POST /api/v1/posts/{post_uuid}/attachments",
+  ])
+
+  api_id               = aws_apigatewayv2_api.http_api.id
+  route_key            = each.value
+  target               = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+  authorization_type   = "JWT"
+  authorizer_id        = aws_apigatewayv2_authorizer.blog_writer.id
+  authorization_scopes = [local.posts_write_scope]
+}

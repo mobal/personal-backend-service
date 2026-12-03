@@ -166,17 +166,19 @@ class TestAttachmentsApi:
     @pytest.mark.parametrize(
         "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
     )
+    @pytest.mark.parametrize("scope", ["posts:read", "posts:write"])
     def test_authenticated_reads_return_the_attachments_of_an_unpublished_post(
         self,
         signing_key,
         test_client: TestClient,
         unpublished_post_with_attachment: Post,
         user_dict: dict[str, str | None],
+        scope: str,
     ):
         post = unpublished_post_with_attachment
         attachment_id = post.attachments[0].id
         base = f"/api/v1/posts/{post.id}/attachments"
-        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict, scopes=(scope,))
         headers = {"Authorization": f"Bearer {jwt_token}"}
 
         listing = test_client.get(base, headers=headers)
@@ -193,19 +195,30 @@ class TestAttachmentsApi:
     @pytest.mark.parametrize(
         "unpublished_post_with_attachment", ["draft", "scheduled"], indirect=True
     )
-    def test_anonymous_reads_still_hide_the_attachments_of_an_unpublished_post(
+    @pytest.mark.parametrize("with_bearer", [False, True])
+    def test_private_attachments_are_hidden_without_a_blog_scope(
         self,
         test_client: TestClient,
         unpublished_post_with_attachment: Post,
+        with_bearer: bool,
+        signing_key,
+        user_dict: dict[str, str | None],
     ):
         post = unpublished_post_with_attachment
         attachment_id = post.attachments[0].id
         base = f"/api/v1/posts/{post.id}/attachments"
 
+        headers = {}
+        if with_bearer:
+            token, _ = generate_jwt_token(signing_key, user_dict, scopes=())
+            headers["Authorization"] = f"Bearer {token}"
         responses = [
-            test_client.get(base),
-            test_client.get(f"{base}/{attachment_id}"),
-            test_client.get(f"{base}/{attachment_id}/download", follow_redirects=False),
+            test_client.get(path, headers=headers, follow_redirects=False)
+            for path in (
+                base,
+                f"{base}/{attachment_id}",
+                f"{base}/{attachment_id}/download",
+            )
         ]
 
         assert [r.status_code for r in responses] == [status.HTTP_404_NOT_FOUND] * 3

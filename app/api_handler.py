@@ -34,14 +34,14 @@ OPENAPI_TAGS = [
         "name": "posts",
         "description": (
             "Markdown blog posts. Read endpoints are public; create, update "
-            "and delete require a valid JWT."
+            "and delete require posts:write."
         ),
     },
     {
         "name": "attachments",
         "description": (
             "Attachments nested under a post (`/posts/{postUuid}/attachments`). "
-            "Adding an attachment requires a valid JWT."
+            "Adding an attachment requires posts:write."
         ),
     },
     {
@@ -65,12 +65,15 @@ app = FastAPI(
         "- Request and response bodies use camelCase JSON.\n"
         "- Protected operations require a Cognito access token for this API.\n"
         "- Tokens must be sent as `Authorization: Bearer <token>`.\n"
-        "- Errors use `{status, id, message}`.\n"
+        "- FastAPI errors use `{status, id, message}`.\n"
         "- Validation errors additionally include an `errors` array.\n"
-        "- Every response includes an `X-Correlation-ID` header.\n\n"
+        "- FastAPI responses include an `X-Correlation-ID` header.\n\n"
         "## Authentication\n\n"
         "Reading published content is public. Creating, updating, publishing, "
-        "uploading attachments, and deleting content require authentication."
+        "uploading attachments, and deleting content require the resource-specific "
+        "`posts:write` scope. Drafts, scheduled posts and their attachments "
+        "require `posts:read` or `posts:write`. "
+        "API Gateway may return its own 401 or 403 for a mutation before FastAPI runs."
     ),
     version="1.0.0",
     license_info={

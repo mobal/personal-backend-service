@@ -6,13 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from fastapi.responses import Response
 
 from app.dependencies import (
+    can_read_private,
     get_attachment_service,
-    get_jwt_bearer,
-    get_optional_jwt_bearer,
     get_post_service,
     get_publisher_service,
+    require_write_access,
 )
-from app.models.auth import CognitoAccessToken
 from app.models.response import (
     ErrorResponse,
     Page,
@@ -72,7 +71,7 @@ POST_UUID = Path(
     summary="Create a new post",
     description=(
         "The content is stored as Markdown and rendered to HTML when read. "
-        "Requires a valid JWT. Returns 409 when a post with the same title "
+        "Requires a posts:write scope. Returns 409 when a post with the same title "
         "already exists. On success the response body is empty and the new "
         "post is addressed in the `Location` header."
     ),
@@ -82,7 +81,7 @@ POST_UUID = Path(
 def create_post(
     create_model: CreatePost,
     post_service: Annotated[PostService, Depends(get_post_service)],
-    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
+    _write_access: Annotated[None, Depends(require_write_access)],
 ) -> Response:
     post = post_service.create_post(create_model.model_dump())
     return Response(
@@ -105,7 +104,7 @@ def create_post(
         "read path while the item is kept in the table. Afterwards the "
         "attachment files in S3 and the published file on the blog server are "
         "removed on a best-effort basis: a failure there is logged and does "
-        "not fail the request. Requires a valid JWT."
+        "not fail the request. Requires a posts:write scope."
     ),
     response_description="Deleted — no content",
 )
@@ -114,7 +113,7 @@ def delete_post(
     post_service: Annotated[PostService, Depends(get_post_service)],
     attachment_service: Annotated[AttachmentService, Depends(get_attachment_service)],
     publisher_service: Annotated[PublisherService, Depends(get_publisher_service)],
-    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
+    _write_access: Annotated[None, Depends(require_write_access)],
 ):
     post = post_service.get_post_by_uuid(uuid)
     post_service.delete_post(uuid)
@@ -137,14 +136,14 @@ def delete_post(
     description=(
         "Writes the raw Markdown to the configured remote blog server. The "
         "post needs a publication timestamp in the past; drafts and scheduled "
-        "posts are rejected with 409. Requires a valid JWT."
+        "posts are rejected with 409. Requires a posts:write scope."
     ),
     response_description="Published — no content",
 )
 def publish_post(
     uuid: Annotated[str, POST_UUID],
     publisher_service: Annotated[PublisherService, Depends(get_publisher_service)],
-    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
+    _write_access: Annotated[None, Depends(require_write_access)],
 ):
     publisher_service.publish(uuid)
 
@@ -242,7 +241,7 @@ def get_by_post_path(
     },
     summary="Get a single post by UUID",
     description=(
-        "Returns one published post. With a valid JWT it also returns drafts "
+        "Returns one published post. With a posts:read or posts:write scope it also returns drafts "
         "and scheduled posts, so the `Location` of a new post can be read "
         "back; credentials that are sent must be valid, otherwise the request "
         "fails with 403. Soft-deleted posts are never returned."
@@ -251,9 +250,9 @@ def get_by_post_path(
 def get_post_by_uuid(
     uuid: Annotated[str, POST_UUID],
     post_service: Annotated[PostService, Depends(get_post_service)],
-    token: Annotated[CognitoAccessToken | None, Depends(get_optional_jwt_bearer)],
+    include_unpublished: Annotated[bool, Depends(can_read_private)],
 ) -> PostResponse:
-    return post_service.get_post(uuid, include_unpublished=token is not None)
+    return post_service.get_post(uuid, include_unpublished=include_unpublished)
 
 
 @router.get(
@@ -295,7 +294,7 @@ def get_posts(
     summary="Update an existing post",
     description=(
         "Partial update: only the fields present in the body are replaced, "
-        "all fields are optional. Requires a valid JWT."
+        "all fields are optional. Requires a posts:write scope."
     ),
     response_description="Updated — no content",
 )
@@ -303,6 +302,6 @@ def update_post(
     update_model: UpdatePost,
     uuid: Annotated[str, POST_UUID],
     post_service: Annotated[PostService, Depends(get_post_service)],
-    token: Annotated[CognitoAccessToken, Depends(get_jwt_bearer)],
+    _write_access: Annotated[None, Depends(require_write_access)],
 ):
     post_service.update_post(uuid, update_model.model_dump(exclude_unset=True))

@@ -245,9 +245,20 @@ class TestPostsApi:
         return make
 
     @pytest.mark.parametrize("publication_state", ["draft", "scheduled"])
+    @pytest.mark.parametrize(
+        ("scopes", "expected_status"),
+        [
+            (("posts:read",), status.HTTP_200_OK),
+            (("posts:write",), status.HTTP_200_OK),
+            ((), status.HTTP_404_NOT_FOUND),
+            (("posts:read-extra",), status.HTTP_404_NOT_FOUND),
+        ],
+    )
     def test_authenticated_read_returns_an_unpublished_post(
         self,
         publication_state: str,
+        scopes: tuple[str, ...],
+        expected_status: int,
         signing_key,
         make_unpublished,
         posts: list[Post],
@@ -255,15 +266,16 @@ class TestPostsApi:
         user_dict: dict[str, str | None],
     ):
         make_unpublished(posts[0].id, publication_state)
-        jwt_token, _ = generate_jwt_token(signing_key, user_dict)
+        jwt_token, _ = generate_jwt_token(signing_key, user_dict, scopes=scopes)
 
         response = test_client.get(
             f"{BASE_URL}/{posts[0].id}",
             headers={"Authorization": f"Bearer {jwt_token}"},
         )
 
-        assert response.status_code == status.HTTP_200_OK
-        assert response.json()["id"] == posts[0].id
+        assert response.status_code == expected_status
+        if expected_status == status.HTTP_200_OK:
+            assert response.json()["id"] == posts[0].id
 
     @pytest.mark.parametrize("publication_state", ["draft", "scheduled"])
     def test_anonymous_read_still_hides_an_unpublished_post(

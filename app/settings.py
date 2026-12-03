@@ -11,6 +11,7 @@ load_dotenv()
 
 
 class Settings(BaseSettings):
+    api_gateway_id: str | None = None
     cognito_issuer: str
     cognito_jwks_url: str
     cognito_client_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
@@ -61,16 +62,7 @@ class Settings(BaseSettings):
         return self
 
     @property
-    def cognito_audience(self) -> str | None:
-        if (
-            self.cognito_resource_audience is None
-            and self.stage == "e2e"
-            and urlsplit(self.cognito_issuer).hostname
-            in {"localhost", "127.0.0.1", "::1"}
-            and self.cognito_jwks_url == f"{self.cognito_issuer}/.well-known/jwks.json"
-        ):
-            # shortcut: local SDK tokens lack aud, remove once the emulator supports resource binding.
-            return None
+    def cognito_audience(self) -> str:
         return self.cognito_resource_audience or self.jwt_audience
 
     @computed_field

@@ -12,6 +12,7 @@ def generate_jwt_token(
     exp: int = 1,
     *,
     audience: str | None = None,
+    scopes: tuple[str, ...] = ("posts:write",),
 ) -> tuple[str, str]:
     settings = Settings()
     iat = datetime.now(UTC)
@@ -28,6 +29,9 @@ def generate_jwt_token(
                 "aud": audience or settings.jwt_audience,
                 "jti": token_id,
                 "sub": user_dict["id"],
+                "scope": " ".join(
+                    f"{settings.cognito_audience}/{name}" for name in scopes
+                ),
             },
             signing_key,
             algorithm="RS256",

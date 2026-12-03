@@ -12,3 +12,4 @@ class CognitoAccessToken(BaseModel):
     token_use: Literal["access"]
     aud: str | None = None
     jti: str
+    scope: str = ""
