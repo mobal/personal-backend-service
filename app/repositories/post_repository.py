@@ -189,7 +189,7 @@ class PostRepository:
             "ExpressionAttributeValues": attr_values,
         }
 
-        if not (data.keys() & {"title", "post_path", "deleted_at"}):
+        if not (data.keys() & {"title", "published_at", "post_path", "deleted_at"}):
             self._table.update_item(**update_kwargs)
             return
 

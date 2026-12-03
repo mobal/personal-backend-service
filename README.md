@@ -299,7 +299,7 @@ erDiagram
 
 Post writes reserve new titles and permalink paths in the same DynamoDB transaction as the post update. Existing posts are still checked through their indexes. Renames and soft-deletes release the corresponding reservations. Deploy the same writer version for all callers during cutover so each write honors those reservations.
 
-**Permalinks**: `slug` and `postPath` are derived from the title and the creation date while a post is a draft or scheduled. Once a post is published its `slug` and `postPath` stay fixed, so renaming it changes the title but not its URL.
+**Permalinks** use the publication date when set and the creation date for an undated draft. A date or title edit can change the path before publication. Editing a currently public post preserves its slug and path, including existing URLs created by earlier versions.
 
 ---
 

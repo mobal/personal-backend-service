@@ -152,7 +152,9 @@ class PostService:
             data["title"], FilterExpressions.NOT_DELETED
         ):
             raise PostAlreadyExistsException(self.ERROR_POST_EXISTS)
-        slug, post_path = self._slug_and_post_path(data["title"], now)
+        published_at = data.get("published_at")
+        path_date = datetime.fromisoformat(published_at) if published_at else now
+        slug, post_path = self._slug_and_post_path(data["title"], path_date)
         data.update(
             {
                 "id": str(uuid.uuid4()),
@@ -183,24 +185,21 @@ class PostService:
         )
 
     def _slug_and_post_path(
-        self, title: str, created_at: datetime, post_uuid: str | None = None
+        self, title: str, path_date: datetime, post_uuid: str | None = None
     ) -> tuple[str, str]:
-        """Derive the public path and make sure no other post already owns it.
-
-        Different titles can share a slug ("Hello World", "Hello, World!"), and
-        the path lookup returns a single post, so a second owner would shadow
-        the first.
-        """
         slug = slugify(title)
         if not slug:
             raise InvalidPostTitleException(self.ERROR_TITLE_WITHOUT_SLUG)
-        post_path = f"{created_at:%Y/%m/%d}/{slug}"
-        owner = self._post_repository.get_post_by_post_path(
-            post_path, FilterExpressions.NOT_DELETED
-        )
+        return slug, self._post_path_for_slug(slug, path_date, post_uuid)
+
+    def _post_path_for_slug(
+        self, slug: str, path_date: datetime, post_uuid: str | None
+    ) -> str:
+        post_path = f"{path_date:%Y/%m/%d}/{slug}"
+        owner = self._find_post_by_path(post_path, FilterExpressions.NOT_DELETED)
         if owner and owner.get("id") != post_uuid:
             raise PostAlreadyExistsException(self.ERROR_POST_PATH_EXISTS)
-        return slug, post_path
+        return post_path
 
     def delete_post(self, post_uuid: str):
         now = datetime.now(UTC).isoformat()
@@ -349,16 +348,23 @@ class PostService:
         return [Post(**post) for post in posts]
 
     def update_post(self, post_uuid: str, update_data: dict[str, Any]):
-        if "title" in update_data:
-            self._prepare_title_update(post_uuid, update_data)
+        condition = Attr("id").exists() & FilterExpressions.NOT_DELETED
+        if update_data.keys() & {"title", "published_at"}:
+            current = self._post_repository.get_post_by_uuid(post_uuid)
+            if not current or current.get("deleted_at") is not None:
+                raise PostNotFoundException(self.ERROR_POST_NOT_FOUND)
+
+            self._prepare_permalink_update(post_uuid, current, update_data)
+            for field in ("title", "published_at", "post_path"):
+                condition &= (
+                    Attr(field).eq(current[field])
+                    if field in current
+                    else Attr(field).not_exists()
+                )
 
         update_data["updated_at"] = datetime.now(UTC).isoformat()
         try:
-            self._post_repository.update_post(
-                post_uuid,
-                update_data,
-                Attr("id").exists() & FilterExpressions.NOT_DELETED,
-            )
+            self._post_repository.update_post(post_uuid, update_data, condition)
         except PostWriteConflictError as error:
             raise self._write_conflict(error) from error
         except ClientError as exc:
@@ -370,30 +376,31 @@ class PostService:
     def append_attachment(self, post_uuid: str, attachment: dict[str, Any]) -> None:
         self._post_repository.append_attachment(post_uuid, attachment)
 
-    def _prepare_title_update(self, post_uuid: str, update_data: dict[str, Any]):
-        current = self._post_repository.get_post_by_uuid(post_uuid)
-        if not current or current.get("deleted_at") is not None:
-            raise PostNotFoundException(self.ERROR_POST_NOT_FOUND)
-
-        if update_data["title"] == current.get("title"):
-            return
-
-        duplicate = self._post_repository.get_post_by_title(
-            update_data["title"], FilterExpressions.NOT_DELETED
-        )
-        if duplicate and duplicate.get("id") != post_uuid:
-            raise PostAlreadyExistsException(self.ERROR_POST_EXISTS)
+    def _prepare_permalink_update(
+        self, post_uuid: str, current: dict[str, Any], update_data: dict[str, Any]
+    ):
+        title = update_data.get("title", current["title"])
+        title_changed = title != current["title"]
+        if title_changed:
+            duplicate = self._post_repository.get_post_by_title(
+                title, FilterExpressions.NOT_DELETED
+            )
+            if duplicate and duplicate.get("id") != post_uuid:
+                raise PostAlreadyExistsException(self.ERROR_POST_EXISTS)
 
         if self._is_published(current):
-            # A published post is linked from elsewhere (feeds, other sites,
-            # readers' bookmarks); renaming it must not move its permalink.
             return
 
-        update_data["slug"], update_data["post_path"] = self._slug_and_post_path(
-            update_data["title"],
-            datetime.fromisoformat(current["created_at"]),
-            post_uuid,
-        )
+        published_at = update_data.get("published_at", current.get("published_at"))
+        path_date = datetime.fromisoformat(published_at or current["created_at"])
+        if title_changed:
+            update_data["slug"], update_data["post_path"] = self._slug_and_post_path(
+                title, path_date, post_uuid
+            )
+        elif published_at != current.get("published_at"):
+            update_data["post_path"] = self._post_path_for_slug(
+                current["slug"], path_date, post_uuid
+            )
 
     @staticmethod
     def _is_published(post: dict[str, Any]) -> bool:

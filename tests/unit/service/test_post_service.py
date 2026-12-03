@@ -302,7 +302,7 @@ class TestPostService:
         args, _ = post_repository.update_post.call_args
         assert args[1]["slug"] == "updated-title"
         assert args[1]["post_path"] == (
-            f"{datetime.fromisoformat(posts[0].created_at):%Y/%m/%d}/updated-title"
+            f"{datetime.fromisoformat(posts[0].published_at or posts[0].created_at):%Y/%m/%d}/updated-title"
         )
 
     def test_renaming_a_published_post_still_rejects_a_duplicate_title(
