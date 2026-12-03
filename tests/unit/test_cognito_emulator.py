@@ -1,6 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
 from scripts import bruno_session, cognito_emulator
 
 
@@ -27,37 +30,57 @@ def test_cognito_seeding_rejects_nonlocal_endpoints(monkeypatch):
     create_client.assert_not_called()
 
 
-def test_interleaved_bruno_runs_use_separate_users(monkeypatch):
+def test_interleaved_bruno_runs_use_separate_users(monkeypatch, tmp_path, rsa_key):
     users = {}
     cognito = Mock()
-    cognito.admin_set_user_password.side_effect = lambda Username, Password, **_: (
-        users.update({Username: Password})
+    cognito.meta.endpoint_url = "https://127.0.0.1:9297"
+
+    def create_user(Username, **_):
+        users[Username] = []
+        return {"User": {"Attributes": [{"Name": "sub", "Value": Username}]}}
+
+    cognito.admin_create_user.side_effect = create_user
+    cognito.admin_add_user_to_group.side_effect = lambda Username, GroupName, **_: (
+        users[Username].append({"GroupName": GroupName})
     )
+    cognito.admin_list_groups_for_user.side_effect = lambda Username, **_: {
+        "Groups": users[Username]
+    }
     cognito.admin_delete_user.side_effect = lambda Username, **_: users.pop(Username)
-
-    def sign_in(AuthParameters, **_):
-        assert users[AuthParameters["USERNAME"]] == AuthParameters["PASSWORD"]
-        return {
-            "AuthenticationResult": {
-                "ExpiresIn": 300,
-                "AccessToken": "access-fixture",
-                "RefreshToken": "refresh-fixture",
-                "IdToken": "id-fixture",
-            }
-        }
-
-    cognito.initiate_auth.side_effect = sign_in
     monkeypatch.setattr(bruno_session, "configure_pool", lambda _: ("pool", "client"))
-    monkeypatch.setattr(bruno_session, "configure_client", lambda *_: "other-client")
-    other_sessions = []
+    key_file = tmp_path / "key.pem"
+    key_file.write_bytes(
+        rsa_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    monkeypatch.setattr(bruno_session, "SIGNING_KEY", key_file)
+    monkeypatch.delenv("COGNITO_RESOURCE_AUDIENCE", raising=False)
 
-    def start_second_run(_seconds):
-        monkeypatch.setattr(bruno_session.time, "sleep", lambda _: None)
-        other_sessions.append(bruno_session.prepare_session(cognito))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(bruno_session.prepare_session, (cognito, cognito))
 
-    monkeypatch.setattr(bruno_session.time, "sleep", start_second_run)
-    first = bruno_session.prepare_session(cognito)
-    second = other_sessions[0]
-    assert first["username"] != second["username"]
-    bruno_session.delete_user(cognito, first["poolId"], first["username"])
-    assert list(users) == [second["username"]]
+    assert len(set(first["usernames"] + second["usernames"])) == 4
+    bruno_session.delete_users(cognito, first["poolId"], first["usernames"])
+    assert set(users) == set(second["usernames"])
+
+    def scopes(token):
+        claims = jwt.decode(
+            token,
+            rsa_key.public_key(),
+            algorithms=["RS256"],
+            options={"verify_aud": False},
+        )
+        return claims["scope"].split()
+
+    assert scopes(second["readerToken"]) == [
+        "openid",
+        "https://test-personal-backend-service/posts:read",
+    ]
+    assert scopes(second["accessToken"]) == [
+        "openid",
+        "https://test-personal-backend-service/posts:read",
+        "https://test-personal-backend-service/posts:write",
+    ]

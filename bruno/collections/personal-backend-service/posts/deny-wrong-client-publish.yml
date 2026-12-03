@@ -1,7 +1,7 @@
 info:
   name: Deny publish to an unrelated client
   type: http
-  seq: 22
+  seq: 24
 http:
   method: POST
   url: "{{baseUrl}}/api/v1/posts/{{postId}}/publish"

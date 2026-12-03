@@ -1,0 +1,21 @@
+info:
+  name: Reader can read a draft
+  type: http
+  seq: 16
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/posts/{{postId}}"
+  auth:
+    type: bearer
+    token: "{{readerToken}}"
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        if (!bru.getVar('readerToken')) throw new Error('This scenario requires a reader token');
+    - type: tests
+      code: |-
+        test('returns the draft', () => {
+          expect(res.status).to.equal(200);
+          expect(res.body.id).to.equal(bru.getVar('postId'));
+        });

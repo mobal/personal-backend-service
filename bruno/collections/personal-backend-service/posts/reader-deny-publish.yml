@@ -1,0 +1,21 @@
+info:
+  name: Reader cannot publish a draft
+  type: http
+  seq: 17
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/posts/{{postId}}/publish"
+  auth:
+    type: bearer
+    token: "{{readerToken}}"
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        if (!bru.getVar('readerToken')) throw new Error('This scenario requires a reader token');
+    - type: tests
+      code: |-
+        test('requires write permission', () => {
+          expect(res.status).to.equal(403);
+          expect(res.body.message).to.equal('Insufficient permissions');
+        });

@@ -1,13 +1,23 @@
-"""Provision the local Cognito pool and print its backend configuration."""
+"""Provision local Cognito identities and the Compose-only signing fixture."""
 
+import json
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import boto3
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
+from scripts.init_emulator import REGION, _client
 
 DEFAULT_ENDPOINT = "https://127.0.0.1:9297"
 POOL_NAME = "personal-backend-service"
 CLIENT_NAME = "bruno-e2e"
+SIGNING_KEY = Path("/tmp/blog-e2e-signing.pem")
+KEY_ID = "bruno-e2e"
+JWKS_BUCKET = "blog-e2e-jwks"
+JWKS_OBJECT = "jwks.json"
 
 
 def _cognito():
@@ -39,6 +49,12 @@ def configure_pool(cognito) -> tuple[str, str]:
     if pool_id is None:
         pool_id = cognito.create_user_pool(PoolName=POOL_NAME)["UserPool"]["Id"]
 
+    for group in ("posts-read", "posts-write"):
+        try:
+            cognito.create_group(UserPoolId=pool_id, GroupName=group)
+        except cognito.exceptions.GroupExistsException:
+            pass
+
     return pool_id, configure_client(cognito, pool_id, CLIENT_NAME)
 
 
@@ -59,12 +75,66 @@ def configure_client(cognito, pool_id: str, name: str) -> str:
     )["UserPoolClient"]["ClientId"]
 
 
+def fixture_issuer(cognito, pool_id: str) -> str:
+    return f"{cognito.meta.endpoint_url}/blog-e2e-issuer/{pool_id}"
+
+
+def publish_test_jwks() -> str:
+    # shortcut: Hosted Login and resource-bound tokens need a real Cognito smoke test.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    fd = os.open(
+        SIGNING_KEY, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+    )
+    with os.fdopen(fd, "wb") as private_key:
+        private_key.write(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+
+    jwk = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+    jwk.update(kid=KEY_ID, use="sig", alg="RS256")
+    s3 = _client("s3")
+    if not any(
+        bucket["Name"] == JWKS_BUCKET for bucket in s3.list_buckets()["Buckets"]
+    ):
+        s3.create_bucket(
+            Bucket=JWKS_BUCKET,
+            CreateBucketConfiguration={"LocationConstraint": REGION},
+        )
+    s3.delete_public_access_block(Bucket=JWKS_BUCKET)
+    s3.put_bucket_policy(
+        Bucket=JWKS_BUCKET,
+        Policy=json.dumps(
+            {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": "*",
+                        "Action": "s3:GetObject",
+                        "Resource": f"arn:aws:s3:::{JWKS_BUCKET}/{JWKS_OBJECT}",
+                    },
+                ],
+            }
+        ),
+    )
+    s3.put_object(
+        Bucket=JWKS_BUCKET,
+        Key=JWKS_OBJECT,
+        Body=json.dumps({"keys": [jwk]}),
+        ContentType="application/json",
+    )
+    return f"{s3.meta.endpoint_url}/{JWKS_BUCKET}/{JWKS_OBJECT}"
+
+
 def main() -> None:
     cognito = _cognito()
     pool_id, client_id = configure_pool(cognito)
-    issuer = f"{cognito.meta.endpoint_url}/{pool_id}"
-    print(f"COGNITO_ISSUER={issuer}")
-    print(f"COGNITO_JWKS_URL={issuer}/.well-known/jwks.json")
+    print(f"COGNITO_ISSUER={fixture_issuer(cognito, pool_id)}")
+    print(f"COGNITO_JWKS_URL={publish_test_jwks()}")
     print(f"COGNITO_CLIENT_ID={client_id}")
 
 
