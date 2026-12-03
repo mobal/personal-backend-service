@@ -350,7 +350,9 @@ Error responses use a standard `ErrorResponse` shape: `{ status, id, message }`.
 | `aws_iam_role` / `aws_iam_policy` | Scoped Lambda IAM for DynamoDB, SSM, S3, and CloudWatch logs |
 | `aws_lambda_permission` | API Gateway invoke permission |
 
-Production (`stage = "prod"` or `"production"`) enables DynamoDB deletion protection. Point-in-time recovery is disabled to avoid backup charges; enable it if the value of recovery outweighs the added cost. API Gateway/WAF throttling remains disabled per the product requirement to remove rate limiting.
+Production (`stage = "prod"` or `"production"`) enables DynamoDB deletion protection. Point-in-time recovery is disabled to avoid backup charges; enable it if the value of recovery outweighs the added cost.
+
+The HTTP API stage defaults to a burst of 20 requests and a sustained rate of 10 requests per second. Adjust `throttling_burst_limit` and `throttling_rate_limit` per environment. Both must be at least 1, and the burst must be an integer.
 
 Lambda logs use CloudWatch Logs' default encryption at rest and are retained for `log_retention_days` (7 days by default). Custom KMS keys, API Gateway access-log ingestion, alarms, and custom metrics are omitted to keep recurring costs low. API Gateway access logging can be enabled later if operational needs justify the ingestion and retention costs.
 

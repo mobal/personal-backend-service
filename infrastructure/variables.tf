@@ -126,3 +126,25 @@ variable "timeout" {
   default = 15
   type    = number
 }
+
+variable "throttling_burst_limit" {
+  description = "Default API Gateway burst capacity in requests."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.throttling_burst_limit >= 1 && floor(var.throttling_burst_limit) == var.throttling_burst_limit
+    error_message = "Set throttling_burst_limit to an integer greater than or equal to 1."
+  }
+}
+
+variable "throttling_rate_limit" {
+  description = "Default API Gateway sustained rate in requests per second."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.throttling_rate_limit >= 1
+    error_message = "Set throttling_rate_limit to a number greater than or equal to 1."
+  }
+}
