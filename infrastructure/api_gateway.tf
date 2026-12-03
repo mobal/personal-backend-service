@@ -36,6 +36,9 @@ resource "aws_lambda_permission" "apigw" {
   statement_id  = "AllowExecutionFromAPIGateway"
 }
 
+# Cognito access tokens carry no aud unless a resource binding is requested, so
+# API Gateway matches the configured audience against client_id. Group
+# membership (posts-write) is enforced in the application.
 resource "aws_apigatewayv2_authorizer" "blog_writer" {
   api_id           = aws_apigatewayv2_api.http_api.id
   authorizer_type  = "JWT"
@@ -44,7 +47,7 @@ resource "aws_apigatewayv2_authorizer" "blog_writer" {
 
   jwt_configuration {
     issuer   = local.cognito_issuer
-    audience = [local.resource_audience]
+    audience = [aws_cognito_user_pool_client.admin.id]
   }
 }
 
@@ -57,10 +60,9 @@ resource "aws_apigatewayv2_route" "write" {
     "POST /api/v1/posts/{post_uuid}/attachments",
   ])
 
-  api_id               = aws_apigatewayv2_api.http_api.id
-  route_key            = each.value
-  target               = "integrations/${aws_apigatewayv2_integration.lambda.id}"
-  authorization_type   = "JWT"
-  authorizer_id        = aws_apigatewayv2_authorizer.blog_writer.id
-  authorization_scopes = [local.posts_write_scope]
+  api_id             = aws_apigatewayv2_api.http_api.id
+  route_key          = each.value
+  target             = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.blog_writer.id
 }
