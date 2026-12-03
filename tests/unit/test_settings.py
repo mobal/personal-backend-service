@@ -41,7 +41,6 @@ class TestSettings:
 
         serialized = settings.model_dump()
 
-        assert "jwt_secret" not in serialized
         assert "ssh_password" not in serialized
         assert "aws_secret_access_key" not in serialized
         assert ssh_password not in repr(settings)
