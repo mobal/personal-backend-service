@@ -22,6 +22,13 @@ resource "aws_cognito_user_pool" "blog" {
   deletion_protection      = local.is_production ? "ACTIVE" : "INACTIVE"
   tags                     = merge(var.tags, { Environment = var.stage })
 
+  lambda_config {
+    pre_token_generation_config {
+      lambda_arn     = aws_lambda_function.cognito_token_generation.arn
+      lambda_version = "V2_0"
+    }
+  }
+
   admin_create_user_config {
     allow_admin_create_user_only = true
   }
@@ -50,13 +57,36 @@ resource "aws_cognito_user_pool_domain" "blog" {
   user_pool_id          = aws_cognito_user_pool.blog.id
 }
 
+resource "aws_cognito_resource_server" "blog" {
+  identifier   = local.resource_audience
+  name         = local.app_name
+  user_pool_id = aws_cognito_user_pool.blog.id
+
+  scope {
+    scope_name        = "posts:read"
+    scope_description = "Read unpublished posts and their attachments"
+  }
+
+  scope {
+    scope_name        = "posts:write"
+    scope_description = "Create, update, publish and delete posts and upload attachments"
+  }
+}
+
+resource "aws_cognito_user_group" "post_entitlement" {
+  for_each = toset(["posts-read", "posts-write"])
+
+  name         = each.value
+  user_pool_id = aws_cognito_user_pool.blog.id
+}
+
 resource "aws_cognito_user_pool_client" "admin" {
   name                                 = "${local.app_name}-admin"
   user_pool_id                         = aws_cognito_user_pool.blog.id
   generate_secret                      = false
   allowed_oauth_flows_user_pool_client = var.admin_redirects != null
   allowed_oauth_flows                  = var.admin_redirects == null ? null : ["code"]
-  allowed_oauth_scopes                 = var.admin_redirects == null ? null : ["openid", "email", "profile"]
+  allowed_oauth_scopes                 = var.admin_redirects == null ? null : concat(["openid", "email", "profile"], tolist(aws_cognito_resource_server.blog.scope_identifiers))
   supported_identity_providers         = ["COGNITO"]
   explicit_auth_flows                  = []
   callback_urls                        = var.admin_redirects == null ? null : [var.admin_redirects.callback]
@@ -75,6 +105,7 @@ resource "aws_cognito_user_pool_client" "admin" {
     feature                    = "ENABLED"
     retry_grace_period_seconds = 5
   }
+  depends_on = [aws_lambda_permission.cognito_pre_token_generation]
 }
 
 resource "aws_cognito_managed_login_branding" "admin" {
@@ -86,7 +117,10 @@ resource "aws_cognito_managed_login_branding" "admin" {
 }
 
 locals {
-  cognito_issuer = "https://${aws_cognito_user_pool.blog.endpoint}"
+  cognito_issuer    = "https://${aws_cognito_user_pool.blog.endpoint}"
+  resource_audience = "https://${local.app_name}"
+  posts_read_scope  = "${local.resource_audience}/posts:read"
+  posts_write_scope = "${local.resource_audience}/posts:write"
 }
 
 output "cognito" {
@@ -97,7 +131,9 @@ output "cognito" {
     discovery_url     = "${local.cognito_issuer}/.well-known/openid-configuration"
     login_domain      = "https://${aws_cognito_user_pool_domain.blog.domain}.auth.${var.aws_region}.amazoncognito.com"
     client_id         = aws_cognito_user_pool_client.admin.id
-    resource_audience = "https://${local.app_name}"
+    resource_audience = local.resource_audience
+    posts_read_scope  = local.posts_read_scope
+    posts_write_scope = local.posts_write_scope
     scopes            = aws_cognito_user_pool_client.admin.allowed_oauth_scopes
   }
 }
