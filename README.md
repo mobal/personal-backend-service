@@ -22,7 +22,7 @@ limitations under the License.
 
 ## Overview
 
-A production-grade personal blog backend. Posts are stored in **DynamoDB**, rendered from Markdown to HTML, and served via a **FastAPI** application running on **AWS Lambda** through **Mangum**. Attachments are stored in a private **S3** bucket and downloaded through stable API links that redirect to signed S3 URLs. FastAPI validates Cognito RS256 access tokens using the pool’s cached JWKS.
+A production-grade personal blog backend. Posts are stored in **DynamoDB**, rendered from Markdown to HTML, and served via a **FastAPI** application running on **AWS Lambda** through **Mangum**. Attachments are stored in a private **S3** bucket and downloaded through stable API links that redirect to signed S3 URLs. API Gateway requires a Cognito write scope for mutations. FastAPI checks the app client and validates Cognito RS256 access tokens using cached JWKS.
 
 ---
 
@@ -91,12 +91,12 @@ blog (`{BLOG_URL}/{postPath}`); without it they link to this API.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/posts` | Blog access token | Create a new post |
+| POST | `/posts` | Write scope | Create a new post |
 | GET | `/posts` | No | List published posts (paginated) |
-| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (a valid access token for this API also returns drafts and scheduled posts) |
-| PUT | `/posts/{uuid}` | Blog access token | Update post |
-| POST | `/posts/{uuid}/publish` | Blog access token | Write post Markdown to the remote blog server |
-| DELETE | `/posts/{uuid}` | Blog access token | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
+| GET | `/posts/{uuid}` | Optional JWT | Get post by UUID (read or write scope also permits drafts and scheduled posts) |
+| PUT | `/posts/{uuid}` | Write scope | Update post |
+| POST | `/posts/{uuid}/publish` | Write scope | Write post Markdown to the remote blog server |
+| DELETE | `/posts/{uuid}` | Write scope | Soft-delete post, then remove its attachment files (S3) and published file (blog server) |
 | GET | `/posts/archive` | No | Archive grouped by year-month |
 | GET | `/posts/{year}/{month}/{day}/{slug}` | No | Get post by date path + slug |
 
@@ -122,9 +122,10 @@ The schema is enriched with:
 - **Authentication** - protected operations declare the `HTTPBearer`
   security scheme (`Authorization: Bearer <token>`),
   documented under `components.securitySchemes`.
-- **Error responses** - every possible `4xx` references the
-  `ErrorResponse` / `ValidationErrorResponse` schemas, matching the real
-  error body instead of a generic framework model.
+- **Error responses** use `ErrorResponse` or `ValidationErrorResponse` when FastAPI
+  handles the request. The API Gateway JWT authorizer can return its own 401
+  or 403 on mutations before FastAPI runs. Those responses can have a different
+  body and omit `X-Correlation-ID`.
 - **Descriptions & examples** - per-operation summaries, path/query
   parameter examples, and full-body request examples on `CreatePost`,
   `UpdatePost` and `CreateAttachment`.
@@ -147,10 +148,10 @@ Nested under posts: `/posts/{postUuid}/attachments`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `` | Blog access token | Add attachment (base64) |
-| GET | `` | No | List attachments |
-| GET | `/{attachmentUuid}` | No | Get attachment metadata |
-| GET | `/{attachmentUuid}/download` | No | Redirect to a fresh signed S3 URL |
+| POST | `` | Write scope | Add attachment (base64) |
+| GET | `` | Optional JWT | List attachments |
+| GET | `/{attachmentUuid}` | Optional JWT | Get attachment metadata |
+| GET | `/{attachmentUuid}/download` | Optional JWT | Redirect to a fresh signed S3 URL |
 
 Attachment metadata in published post responses contains a stable API-relative `url`, such as `/api/v1/posts/{postUuid}/attachments/{attachmentUuid}/download`. Resolve it against the API origin when the frontend is hosted elsewhere. The download endpoint returns an uncached redirect to a freshly signed S3 URL; the stable link does not expire. The S3 bucket and its object listing remain private.
 
@@ -242,7 +243,7 @@ endpoint for due posts if automatic publication is required.
 | `GET /posts` | Includes non-deleted posts whose `publishedAt` is in the past, newest first across pages, up to 100 per page (follow `exclusiveStartKey` for more) |
 | `GET /posts/archive` | Groups non-deleted posts whose `publishedAt` is in the past |
 | Date/slug reads | Return only non-deleted posts whose `publishedAt` is in the past |
-| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With a valid access token for this API: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
+| UUID reads (post and its attachments) | Anonymous: only non-deleted posts whose `publishedAt` is in the past. With a valid access token carrying the read or write scope: also drafts and scheduled posts, so the `Location` of a new post can be read back. A token that is sent but invalid is rejected with 403. |
 | Remote publication | Writes raw Markdown through the authenticated publish endpoint |
 
 The API treats a post as public only when its publication timestamp is due.
@@ -477,7 +478,7 @@ SSL_CERT_FILE="$AWS_CA_BUNDLE" uv run uvicorn app.api_handler:app --env-file "$c
 Notes:
 - Emulator health: `curl --cacert "$AWS_CA_BUNDLE" https://127.0.0.1:9297/__admin/health` returns `ok`.
 - After restarting the emulator, seed it again and restart the app (new CA, empty state).
-- The local seed scripts use `AWS_ENDPOINT_URL`. Cognito seeding accepts loopback endpoints, including custom ports. The backend trusts the generated emulator CA for JWKS. Bruno uses the same CA for Cognito refresh requests and presigned S3 downloads.
+- The local seed scripts use `AWS_ENDPOINT_URL`. Cognito seeding accepts loopback endpoints, including custom ports. The backend trusts the generated emulator CA for JWKS. Bruno uses the same CA for presigned S3 downloads.
 
 ### API tests with Bruno
 
@@ -499,8 +500,9 @@ bruno/
 
 - Requests share state (`postId`, `attachmentId`, ...) through runtime variables, so run a
   whole folder, or the whole collection with `-r`, in order.
-- The runner obtains genuine access tokens from the AWS Emulator and refreshes them during the collection. Bruno checks rejection of ID tokens, expired access tokens and access tokens from a different client. The local runner waits five minutes for a genuine access token to expire. Browser PKCE and managed login are covered by the [staging smoke-test procedure](docs/cognito-smoke-test.md).
-- To run against a different backend, select `baseUrl` in Bruno or pass `--env-var baseUrl=...` to the CLI. Public requests can run without a session. For authenticated requests, supply a Cognito token for that backend in `BLOG_ACCESS_TOKEN`. Supply `BLOG_EXPIRED_TOKEN`, `BLOG_ID_TOKEN`, and `BLOG_WRONG_CLIENT_TOKEN` to run the corresponding rejection cases.
+- The runner provisions temporary reader and writer identities in AWS Emulator and obtains their group memberships. It applies the token trigger to those memberships and signs local test fixtures with a fresh RSA key. The backend fetches the public JWKS through emulator HTTPS and validates the real signatures and claims. Bruno exercises reader and writer access and rejects ID, expired and wrong-client tokens. The local emulator does not serve the browser authorization flow, so [staging smoke tests](docs/cognito-smoke-test.md) cover Cognito issuance and API Gateway enforcement.
+- To run against a different backend, select `baseUrl` in Bruno or pass `--env-var baseUrl=...` to the CLI. Public requests can run without a session. For authenticated requests, supply a writer token in `BLOG_ACCESS_TOKEN` and a reader token in `BLOG_READER_ACCESS_TOKEN`. Supply `BLOG_EXPIRED_TOKEN`, `BLOG_ID_TOKEN`, and `BLOG_WRONG_CLIENT_TOKEN` to run the corresponding rejection cases.
+- The collection's mutation error assertions use FastAPI responses. Use the [staging procedure](docs/cognito-smoke-test.md) to verify API Gateway's own authorization errors.
 - "Get attachment download — redirect" turns redirect following off to assert the 302;
   the next request downloads the presigned URL.
 - The Docker image is pinned (`usebruno/cli:4.4.0`). Bump it deliberately, and re-run the
@@ -552,7 +554,7 @@ app/
 │           ├── posts_router.py        # 8 post endpoints (OpenAPI annotated)
 │           └── attachments_router.py  # 4 attachment endpoints (OpenAPI annotated)
 ├── models/
-│   ├── auth.py             # JWTToken model
+│   ├── auth.py             # Cognito access token claims
 │   ├── post.py             # Post, Attachment, Meta models
 │   ├── response.py         # API envelope models (Post, Page, ErrorResponse)
 │   └── camel_model.py      # CamelCase alias generator
@@ -593,4 +595,4 @@ scripts/                    # emulator seeding, Lambda build/packaging
 - **Embedded attachments** - Attachments are stored as a list within the Post DynamoDB item (no separate table).
 - **Soft-delete** - `deleted_at` timestamp; deleted posts are filtered out via DynamoDB `FilterExpression`.
 - **SFTP publisher** - `PublisherService` uses `sshfs` to write `.md` files to a remote server after their `published_at` is in the past.
-- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. A valid access token bound to the blog audience permits writes and access to private content.
+- **Cognito public keys** - FastAPI validates the access token locally using the configured issuer, public app client and cached JWKS. The write scope permits mutations and private reads. The read scope permits private reads. See [Cognito architecture and deployment](docs/adr-cognito.md).
