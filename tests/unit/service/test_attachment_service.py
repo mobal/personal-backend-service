@@ -78,7 +78,7 @@ class TestAttachmentService:
         assert result.bucket == "attachments"
         assert result.content_length == len(test_data)
         assert result.display_name == ATTACHMENT_NAME
-        assert result.name
+        assert result.name == f"{posts[0].post_path}/{result.id}-{ATTACHMENT_NAME}"
         assert "url" not in result.model_dump()
         post_service.get_post_by_uuid.assert_called_once_with(posts[0].id)
         s3_storage_service.put_object.assert_called_once()
